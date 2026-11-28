@@ -32,6 +32,58 @@ class TestFrequency(unittest.TestCase):
         self.assertFalse(usbdetect.is_board_port(None))                 # Bluetooth/not USB
 
 
+class TestSerialModeInfo(unittest.TestCase):
+    """Serial mode: the light periodic query must not wipe what a full query found."""
+
+    def setUp(self):
+        self.calls = {"pnp": 0, "info": 0}
+        self.ports = [("COM8", 0x1209, 0x0001)]
+        names = ("_hid_state", "active_ports", "port_identity", "cdc_firmware_ports",
+                 "usb_interfaces", "cdc_query", "pnp_usb_info")
+        saved = {n: getattr(usbdetect, n) for n in names}
+        self.addCleanup(lambda: [setattr(usbdetect, n, v) for n, v in saved.items()])
+        usbdetect._cdc_info.clear()
+        self.addCleanup(usbdetect._cdc_info.clear)
+
+        def pnp(vid, pid):
+            self.calls["pnp"] += 1
+            return {"product": "HIDAutomation Bridge", "serial": "SN123"}
+
+        def query(com, lines, wait_ms=1500):
+            self.calls["info"] += 1
+            return ["ACK 0", "OK 0 HIDBridge 1.2.0 proto=1"]
+
+        usbdetect._hid_state = lambda q: None
+        usbdetect.active_ports = lambda: {p[0] for p in self.ports}
+        usbdetect.port_identity = lambda com: (0x1209, 0x0001)
+        usbdetect.cdc_firmware_ports = lambda: list(self.ports)
+        usbdetect.usb_interfaces = lambda vid, pid: ["MI_00"]
+        usbdetect.cdc_query = query
+        usbdetect.pnp_usb_info = pnp
+
+    def test_light_query_gets_product_and_serial_without_opening_the_port(self):
+        st = usbdetect._detect_raw(query=False)
+        self.assertEqual((st["product"], st["serial"]), ("HIDAutomation Bridge", "SN123"))
+        self.assertEqual(self.calls["info"], 0)                 # COM port not opened
+
+    def test_light_query_keeps_what_the_full_query_found(self):
+        full = usbdetect._detect_raw(query=True)
+        self.assertEqual(full["version"], "HIDBridge 1.2.0 proto=1")
+        for _ in range(3):
+            st = usbdetect._detect_raw(query=False)
+            self.assertEqual(st["version"], "HIDBridge 1.2.0 proto=1")
+            self.assertEqual(st["serial"], "SN123")
+        self.assertEqual(self.calls, {"pnp": 1, "info": 1})     # PnP not repeated every 3 s
+
+    def test_unplugging_forgets_the_board(self):
+        usbdetect._detect_raw(query=True)
+        self.ports = []
+        self.assertIsNone(usbdetect._detect_raw(query=False)["kind"])
+        self.ports = [("COM8", 0x1209, 0x0001)]
+        st = usbdetect._detect_raw(query=False)
+        self.assertNotEqual(st["version"], "HIDBridge 1.2.0 proto=1")   # must be read again
+
+
 @unittest.skipUnless(sys.platform == "win32", "Windows only")
 class TestPowerShellOutput(unittest.TestCase):
     """PowerShell output with accents (cp850 "ç" = 0x87) used to be lost entirely."""

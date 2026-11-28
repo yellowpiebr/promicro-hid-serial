@@ -205,6 +205,13 @@ def _hid_state(query: bool) -> Optional[dict]:
     return None
 
 
+# What was found about the board in Serial mode, per (port, VID, PID): version (needs the
+# COM port, so only in a full query), product and serial number (from Windows' PnP, no COM
+# port needed). Kept so the light periodic query does not wipe them; cleared when no board
+# in Serial mode is connected.
+_cdc_info: dict[tuple, dict] = {}
+
+
 def _detect_raw(query: bool = True) -> dict:
     """What the board is running now: {'kind': 'hid'|'cdc'|'bootloader'|None, ...}."""
     st = _hid_state(query)
@@ -222,13 +229,17 @@ def _detect_raw(query: bool = True) -> dict:
         st = {"kind": "cdc", "port": com, "vidpid": (vid, pid), "mode": "HID + CDC",
               "interfaces": [f"{mi}" for mi in usb_interfaces(vid, pid)] or [t("if_port", port=com)],
               "manufacturer": "", "product": "", "serial": "", "version": t("firmware_with_cdc")}
+        known = _cdc_info.setdefault((com, vid, pid), {})
         if query:
             info = [x for x in cdc_query(com, ["0 INFO"]) if x.startswith("OK 0")]
             if info:
-                st["version"] = info[0][5:]
-            st.update(pnp_usb_info(vid, pid))
+                known["version"] = info[0][5:]
+        if query or "product" not in known:
+            known.update(pnp_usb_info(vid, pid))         # PnP only: does not open the COM port
+        st.update({k: v for k, v in known.items() if v})
         st["label"] = t("label_cdc", version=st["version"], port=com, usb=f"{vid:04X}:{pid:04X}")
         return st
+    _cdc_info.clear()
     return {"kind": None, "mode": "", "label": t("no_board")}
 
 
