@@ -4,6 +4,7 @@
 ![Python](https://img.shields.io/badge/python-3.10%2B-3776AB)
 ![Dependências](https://img.shields.io/badge/depend%C3%AAncias-nenhuma%20(stdlib)-success)
 ![Placa](https://img.shields.io/badge/placa-ATmega32U4-00979D)
+![Licença](https://img.shields.io/badge/licen%C3%A7a-GPL--3.0-blue)
 
 Programa para Windows que troca o firmware de um **Arduino Pro Micro (ATmega32U4)**
 entre dois modos, com um clique:
@@ -31,6 +32,7 @@ O bootloader da placa nunca é alterado.
 - [Gerar um executável (opcional)](#gerar-um-executável-opcional)
 - [Identidade USB](#identidade-usb)
 - [Limitações conhecidas](#limitações-conhecidas)
+- [Licença](#licença)
 
 ## Recursos
 
@@ -202,3 +204,23 @@ registrado no USB-IF.
 - O firmware de modo Serial a 16 MHz (1.1.0) está disponível apenas como binário.
 - O programa troca o firmware, mas **não envia comandos de teclado e mouse**. Isso é
   papel do software que controla a placa em cada modo.
+
+## Licença
+
+Copyright (C) 2026 yellowpiebr
+
+O código deste repositório (`*.py` e `*.pyw`) é software livre: você pode
+redistribuí-lo e/ou modificá-lo sob os termos da
+[GNU General Public License versão 3](LICENSE), publicada pela Free Software
+Foundation. Quem distribuir uma versão modificada deve publicar também o código-fonte,
+sob a mesma licença.
+
+Este programa é distribuído na esperança de ser útil, mas **sem nenhuma garantia**;
+veja a licença para os detalhes.
+
+Os firmwares em `firmware/` (`*.hex`) incluem componentes de terceiros que têm
+licenças próprias, compatíveis com a GPL-3.0:
+
+- o core *Arduino AVR* e a biblioteca *Keyboard*, ambos sob a LGPL-2.1;
+- o avrdude, que é usado pelo programa mas **não** faz parte deste repositório, sob a
+  GPL-2.0.
