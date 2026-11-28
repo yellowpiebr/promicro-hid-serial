@@ -19,7 +19,6 @@ recortado antes, e o bootloader e os fusíveis ficam intactos.
 from __future__ import annotations
 
 import ctypes
-import datetime as _dt
 import glob
 import os
 import re
