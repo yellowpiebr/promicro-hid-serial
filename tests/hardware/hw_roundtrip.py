@@ -35,7 +35,9 @@ def main() -> int:
     if st.get("count") != 1:
         print("Conecte exatamente uma placa.")
         return 2
-    if input("Este teste GRAVA a placa 3 vezes (com backup antes de cada uma). Digite SIM: ") != "SIM":
+    answer = input("Este teste GRAVA a placa 3 vezes (com backup antes de cada uma). Digite SIM: ")
+    if answer.strip().lstrip("﻿") != "SIM":
+        print("Cancelado: nada foi gravado.")
         return 1
     results = []
 
@@ -64,7 +66,8 @@ def main() -> int:
     # o programa restaurado é confirmado pelo avrdude (verificação byte a byte) e pelo modo
     ok = all(rc == 0 for _, rc in results) and final_state.get("kind") == st.get("kind")
     print("\nRESULTADO:", "OK" if ok else "FALHA", [r for r in results])
-    print(f"Programa original: {max(a for a, v in original.items() if a < 0x7000 and v != 0xFF) + 1} bytes; "
+    # sem apagar o chip (-D), restos de firmwares antigos ficam na flash; o backup os inclui
+    print(f"Área usada no backup inicial: até 0x{max(a for a, v in original.items() if a < 0x7000 and v != 0xFF):04X}; "
           f"backups criados: {len(backup.list_backups()) - len(start)} (último: {newest.path.name})")
     return 0 if ok else 1
 
