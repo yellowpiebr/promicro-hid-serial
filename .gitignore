@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.py[cod]
+
+# Registro de erros do abridor .pyw
+erro.log
+
+# Executável e arquivos do PyInstaller
+build/
+dist/
+*.spec
+*.exe
+
+# Backups de flash e arquivos temporários
+backups/
+*.tmp
