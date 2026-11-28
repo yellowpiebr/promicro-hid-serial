@@ -1,0 +1,78 @@
+# Definição de placa HIDBridge (USB HID, sem CDC) - Arduino Pro Micro / ATmega32U4
+#
+# Usa o core, a variante e o avrdude do pacote oficial "Arduino AVR Boards"
+# (arduino:avr, testado com 1.8.8); este pacote só muda as opções de compilação:
+#   -DCDC_DISABLED    remove a porta serial USB (CDC) do core
+#   upload sem o "toque de 1200 bps" (não existe mais porta COM do sketch):
+#   grave pelo bootloader (comando BOOT via HID, ou dois toques de RST no GND).
+#
+# Instalação: copie a pasta "hidbridge" para <sketchbook>\hardware\
+# (ex.: Documentos\Arduino\hardware\hidbridge\avr\boards.txt) e reinicie a IDE,
+# ou rode tools\build_firmware.py, que usa uma pasta temporária e não mexe na
+# sua instalação.
+#
+# A identidade USB efetiva (VID/PID/bcdDevice/strings) vem do UsbIdentity.h de
+# cada sketch. Os valores build.vid/pid/usb_product abaixo apenas repetem o
+# padrão para consistência das ferramentas.
+
+menu.cpu=Processador
+
+promicro.name=HIDBridge - Pro Micro (USB HID, sem CDC)
+
+promicro.upload.tool=arduino:avrdude
+promicro.upload.tool.default=arduino:avrdude
+promicro.upload.protocol=avr109
+promicro.upload.maximum_size=28672
+promicro.upload.maximum_data_size=2560
+promicro.upload.speed=57600
+promicro.upload.disable_flushing=true
+promicro.upload.use_1200bps_touch=false
+promicro.upload.wait_for_upload_port=false
+
+promicro.build.mcu=atmega32u4
+promicro.build.board=AVR_PROMICRO_HIDBRIDGE
+promicro.build.core=arduino:arduino
+promicro.build.variant=arduino:leonardo
+promicro.build.vid=0x1209
+promicro.build.pid=0x0001
+promicro.build.usb_product="HIDBridge Pro Micro"
+promicro.build.usb_manufacturer="HIDAutomation"
+promicro.build.extra_flags={build.usb_flags} -DCDC_DISABLED
+
+promicro.menu.cpu.16MHz=ATmega32U4 (5V, 16 MHz)
+promicro.menu.cpu.16MHz.build.f_cpu=16000000L
+promicro.menu.cpu.8MHz=ATmega32U4 (3,3V, 8 MHz)
+promicro.menu.cpu.8MHz.build.f_cpu=8000000L
+
+# -----------------------------------------------------------------------------
+# Firmware serial (COM / CDC ligado) - firmware/src/HIDBridge_CDC (versão 1.2.0).
+# Identidade: 1209:0001 a 16 MHz, 1209:0002 a 8 MHz (o Pro Micro HID Serial
+# identifica a frequência da placa pelo PID).
+promicro_cdc.name=HIDBridge - Pro Micro (serial CDC, porta COM)
+
+promicro_cdc.upload.tool=arduino:avrdude
+promicro_cdc.upload.tool.default=arduino:avrdude
+promicro_cdc.upload.protocol=avr109
+promicro_cdc.upload.maximum_size=28672
+promicro_cdc.upload.maximum_data_size=2560
+promicro_cdc.upload.speed=57600
+promicro_cdc.upload.disable_flushing=true
+promicro_cdc.upload.use_1200bps_touch=true
+promicro_cdc.upload.wait_for_upload_port=true
+
+promicro_cdc.build.mcu=atmega32u4
+promicro_cdc.build.board=AVR_PROMICRO_HIDBRIDGE_CDC
+promicro_cdc.build.core=arduino:arduino
+promicro_cdc.build.variant=arduino:leonardo
+promicro_cdc.build.vid=0x1209
+promicro_cdc.build.usb_manufacturer="HIDAutomation"
+promicro_cdc.build.extra_flags={build.usb_flags}
+
+promicro_cdc.menu.cpu.16MHz=ATmega32U4 (5V, 16 MHz)
+promicro_cdc.menu.cpu.16MHz.build.f_cpu=16000000L
+promicro_cdc.menu.cpu.16MHz.build.pid=0x0001
+promicro_cdc.menu.cpu.16MHz.build.usb_product="HIDAutomation Bridge"
+promicro_cdc.menu.cpu.8MHz=ATmega32U4 (3,3V, 8 MHz)
+promicro_cdc.menu.cpu.8MHz.build.f_cpu=8000000L
+promicro_cdc.menu.cpu.8MHz.build.pid=0x0002
+promicro_cdc.menu.cpu.8MHz.build.usb_product="HIDAutomation Bridge 3V3"

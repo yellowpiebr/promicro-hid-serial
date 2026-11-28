@@ -8,16 +8,23 @@ Todos os identificadores ficam num só lugar: [`usb_ids.py`](../usb_ids.py).
 |---|---|---|---|---|
 | HIDBridge 2.0.0, modo HID | `1209:0001` | `0200` | 00 (por interface) | 16 MHz |
 | HIDBridge 2.0.0, modo HID | `1209:0002` | `0200` | 00 (por interface) | 8 MHz |
-| HIDBridge 1.1.0, modo Serial | `1209:0001` | `0110` | EF/02/01 (IAD, com CDC) | 16 MHz |
-| HIDBridge 1.0.1, modo Serial | `1209:0002` | `0100` | EF/02/01 (IAD, com CDC) | 8 MHz |
+| HIDBridge 1.2.0, modo Serial | `1209:0001` | `0120` | EF/02/01 (IAD, com CDC) | 16 MHz |
+| HIDBridge 1.2.0, modo Serial | `1209:0002` | `0120` | EF/02/01 (IAD, com CDC) | 8 MHz |
+| *1.1.0, antigo, não usado* | `1209:0001` | `0110` | EF/02/01 | 16 MHz |
 
-Strings: fabricante `HIDAutomation`; produto `HIDBridge Pro Micro` (16 MHz) ou
-`HIDBridge Pro Micro 3V3` (8 MHz, modo HID). No modo Serial: `HIDAutomation Bridge`
-(1.1.0) ou `HIDBridge CDC 3V3` (1.0.1).
+Strings:
 
-Os valores foram lidos dos binários em `firmware/` (Device Descriptor e strings) e,
-para o modo HID a 16 MHz, confirmados numa placa real (tabela no
-[README](../README.md#identidade-usb)).
+| Modo | Fabricante | Produto (16 MHz / 8 MHz) | Nº de série |
+|---|---|---|---|
+| HID 2.0.0 | `HIDAutomation` | `HIDBridge Pro Micro` / `HIDBridge Pro Micro 3V3` | 20 dígitos hex do chip |
+| Serial 1.2.0 | `HIDAutomation` | `HIDAutomation Bridge` / `HIDAutomation Bridge 3V3` | 20 dígitos hex do chip |
+
+O número de série vem dos bytes `0x0E`–`0x17` da linha de assinatura do ATmega32U4.
+Assim, a mesma placa tem o mesmo número nos dois modos. Num chip sem esse valor
+gravado, os firmwares usam um número fixo (`HB-0001` no HID, `HA00000000` no Serial).
+
+Os valores ficam em `firmware/src/*/UsbIdentity.h`. Um teste automático confere que
+eles e os binários publicados batem com `usb_ids.py`.
 
 ### VID 0x1209 e os Test PIDs
 
@@ -39,19 +46,24 @@ funciona no USB prova que o cristal tem a frequência para a qual ele foi compil
 O programa usa isso para escolher a versão certa e, por segurança, ainda confere a
 identidade do bootloader antes de gravar.
 
-### Descritor duplicado no binário do modo HID
+### Descritor duplicado nos binários
 
-Os binários do modo HID contêm **dois** Device Descriptors:
+Todos os binários contêm **dois** Device Descriptors:
 
 | Binário | Endereço | VID:PID | bcdDevice | Origem |
 |---|---|---|---|---|
-| 2.0.0, 16 MHz | `0x014A` | `1209:0001` | `0100` | padrão do core do Arduino |
-| 2.0.0, 16 MHz | `0x36F3` | `1209:0001` | `0200` | `HidCtl::sendDeviceDescriptor()` |
-| 2.0.0, 8 MHz | `0x014E` | `1209:0001` | `0100` | padrão do core do Arduino |
-| 2.0.0, 8 MHz | `0x36F9` | `1209:0002` | `0200` | `HidCtl::sendDeviceDescriptor()` |
+| HID 2.0.0, 16 MHz | `0x014A` | `1209:0001` | `0100` | padrão do core do Arduino |
+| HID 2.0.0, 16 MHz | `0x36F3` | `1209:0001` | `0200` | `HidCtl` |
+| HID 2.0.0, 8 MHz | `0x014E` | `1209:0001` | `0100` | padrão do core do Arduino |
+| HID 2.0.0, 8 MHz | `0x36F9` | `1209:0002` | `0200` | `HidCtl` |
+| Serial 1.2.0, 16 MHz | `0x017C` | `1209:0001` | `0100` | padrão do core do Arduino |
+| Serial 1.2.0, 16 MHz | `0x39E5` | `1209:0001` | `0120` | `CdcIdentity` |
+| Serial 1.2.0, 8 MHz | `0x0180` | `1209:0002` | `0100` | padrão do core do Arduino |
+| Serial 1.2.0, 8 MHz | `0x39EF` | `1209:0002` | `0120` | `CdcIdentity` |
 
-O firmware intercepta o pedido do Device Descriptor e responde com o do `HidCtl`; o
-do core fica no binário, mas não é enviado. Na placa de 16 MHz o Windows mostra
+O core pergunta aos módulos PluggableUSB antes de usar o próprio descritor. O `HidCtl`
+(modo HID) e o `CdcIdentity` (modo Serial) respondem, e o descritor do core fica no
+binário, mas não é enviado. Na placa de 16 MHz, em modo HID, o Windows mostra
 `bcdDevice 0200`, o que confirma isso.
 
 No binário de **8 MHz** o descritor do core diz `PID 0001`, que é o PID da versão de

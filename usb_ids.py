@@ -34,8 +34,8 @@ BOOTLOADERS = {
 # Frequência indicada pela identidade USB do firmware em execução. Um firmware que
 # funciona no USB prova que o cristal tem a frequência para a qual foi compilado.
 SKETCH_MHZ = {
-    (0x1209, 0x0001): 16,          # HIDBridge 1.1.0 (CDC) / 2.0 (HID), 16 MHz
-    (0x1209, 0x0002): 8,           # HIDBridge 1.0.1 (CDC) / 2.0 (HID), 8 MHz (3,3 V)
+    (0x1209, 0x0001): 16,          # HIDBridge 1.x (CDC) / 2.0 (HID), 16 MHz
+    (0x1209, 0x0002): 8,           # HIDBridge 1.x (CDC) / 2.0 (HID), 8 MHz (3,3 V)
     (0x2341, 0x8036): 16, (0x2A03, 0x8036): 16,   # Arduino Leonardo
     (0x2341, 0x8037): 16, (0x2A03, 0x8037): 16,   # Arduino Micro
     (0x1B4F, 0x9206): 16,          # SparkFun Pro Micro 5V

@@ -32,6 +32,7 @@ grava a versão certa do firmware. O bootloader da placa nunca é alterado.
 - [Segurança](#segurança)
 - [Arquitetura](#arquitetura)
 - [Testes](#testes)
+- [Compilar os firmwares](#compilar-os-firmwares)
 - [Gerar o executável](#gerar-o-executável)
 - [Identidade USB](#identidade-usb)
 - [Solução de problemas](#solução-de-problemas)
@@ -56,6 +57,8 @@ grava a versão certa do firmware. O bootloader da placa nunca é alterado.
   falhas: placa desconectada, chip errado, tempo esgotado.
 - **Etapas, progresso e cancelamento** (até o início da gravação).
 - **Histórico** de operações e um **log técnico** de cada uma.
+- **Firmwares com código-fonte:** todo `.hex` gravado é compilado de `firmware/src`, e
+  um script confere que a compilação é idêntica, byte a byte, ao arquivo publicado.
 - **Sem dependências:** só a biblioteca padrão do Python (tkinter, ctypes) e as DLLs
   do Windows. Não usa pyserial nem hidapi.
 
@@ -235,14 +238,18 @@ promicro-hid-serial/
 ├─ hexfile.py                 Intel HEX: leitura estrita, validação de firmware
 ├─ usb_ids.py                 tabela única de VID/PID e parâmetros do ATmega32U4
 ├─ oplog.py                   etapas, log técnico por operação, histórico
-├─ firmware/                  os 4 firmwares (HID e Serial, 16 e 8 MHz)
+├─ firmware/                  os 4 firmwares gravados (HID 2.0.0 e Serial 1.2.0, 16 e 8 MHz)
+│  ├─ src/                    código-fonte dos firmwares e definição de placa
+│  └─ legacy/                 Serial 1.1.0 antigo (só binário, não usado)
 ├─ docs/
-│  ├─ FIRMWARE.md             auditoria dos firmwares
+│  ├─ FIRMWARE.md             código-fonte, compilação e auditoria dos firmwares
 │  ├─ PROTOCOL.md             protocolo HID do firmware 2.x
 │  └─ USB.md                  auditoria de VID/PID e identidade USB
 ├─ tests/                     testes automáticos (placa simulada)
 │  └─ hardware/               teste manual com a placa real
-└─ tools/build_exe.py         gera e testa o .exe
+└─ tools/
+   ├─ build_exe.py            gera e testa o .exe
+   └─ build_firmware.py       compila os firmwares e confere com os .hex
 ```
 
 A divisão em módulos separa o que depende do Windows (`winhid`, `usbdetect`) e do
@@ -268,6 +275,19 @@ Teste com a **placa real**, que grava a placa três vezes e a deixa como estava:
 py tests\hardware\hw_roundtrip.py
 ```
 
+## Compilar os firmwares
+
+Com o Arduino IDE 2 e o core *Arduino AVR Boards* 1.8.8:
+
+```powershell
+py tools\build_firmware.py
+```
+
+O script compila os quatro firmwares de `firmware/src` numa pasta temporária e confere
+que eles são **idênticos** aos `.hex` publicados. Com `--write`, grava os arquivos
+compilados em `firmware/`. Versões, compilação pelo IDE e auditoria em
+[docs/FIRMWARE.md](docs/FIRMWARE.md).
+
 ## Gerar o executável
 
 Um `.exe` único, que roda sem Python e com o avrdude embutido:
@@ -291,8 +311,8 @@ de cada modo.
 
 | Firmware | VID:PID | Frequência |
 |---|---|---|
-| modo HID 2.0.0 e modo Serial 1.1.0 | `1209:0001` | 16 MHz |
-| modo HID 2.0.0 e modo Serial 1.0.1 | `1209:0002` | 8 MHz |
+| modo HID 2.0.0 e modo Serial 1.2.0 | `1209:0001` | 16 MHz |
+| modo HID 2.0.0 e modo Serial 1.2.0 | `1209:0002` | 8 MHz |
 
 Os firmwares usam o VID `0x1209` ([pid.codes](https://pid.codes)) com **Test PIDs**,
 reservados para **testes privados**: eles não são únicos e **não** devem ser usados em
@@ -318,7 +338,8 @@ O log técnico de cada operação fica na aba **Histórico** (*Ver log*).
 - Somente **Windows**: a detecção e o acesso HID usam APIs do Windows.
 - As versões de **8 MHz** foram compiladas e conferidas, mas **não testadas** numa
   placa de 3,3 V.
-- O firmware de modo Serial a 16 MHz (1.1.0) existe apenas como binário. Ver
+- O modo Serial 1.2.0 reconstrói as funções do 1.1.0, cujo código-fonte se perdeu.
+  O 1.1.0 original fica em `firmware/legacy/` (só binário, não usado). Ver
   [docs/FIRMWARE.md](docs/FIRMWARE.md).
 - Com um bootloader desconhecido e um firmware desconhecido, a frequência não pode ser
   confirmada e a gravação é bloqueada.
@@ -329,7 +350,8 @@ O log técnico de cada operação fica na aba **Histórico** (*Ver log*).
 
 Copyright (C) 2026 yellowpiebr
 
-O código deste repositório (`*.py` e `*.pyw`) é software livre: você pode
+O código deste repositório (`*.py`, `*.pyw` e o código-fonte dos firmwares em
+`firmware/src`) é software livre: você pode
 redistribuí-lo e/ou modificá-lo sob os termos da
 [GNU General Public License versão 3](LICENSE), publicada pela Free Software
 Foundation. Quem distribuir uma versão modificada deve publicar também o código-fonte,

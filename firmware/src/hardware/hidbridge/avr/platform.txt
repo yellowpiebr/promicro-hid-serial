@@ -1,0 +1,4 @@
+# Plataforma mínima: as receitas de compilação/gravação vêm de arduino:avr,
+# referenciado em boards.txt (build.core=arduino:arduino, upload.tool=arduino:avrdude).
+name=HIDBridge (Pro Micro: USB HID e serial CDC)
+version=2.0.0

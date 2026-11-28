@@ -29,8 +29,8 @@ from usb_ids import VENDOR_NAMES
 # versão por frequência da placa: 16 MHz (Pro Micro 5 V) / 8 MHz (Pro Micro 3,3 V)
 HID_HEX = {16: fwflash.FIRMWARE_DIR / "HIDBridge-2.0.0-hid-16MHz.hex",
            8: fwflash.FIRMWARE_DIR / "HIDBridge-2.0.0-hid-8MHz.hex"}
-CDC_HEX = {16: fwflash.FIRMWARE_DIR / "HIDBridge-1.1.0-cdc-16MHz.hex",
-           8: fwflash.FIRMWARE_DIR / "HIDBridge-1.0.1-cdc-8MHz.hex"}
+CDC_HEX = {16: fwflash.FIRMWARE_DIR / "HIDBridge-1.2.0-cdc-16MHz.hex",
+           8: fwflash.FIRMWARE_DIR / "HIDBridge-1.2.0-cdc-8MHz.hex"}
 MHZ_TEXT = {16: "16 MHz (5 V)", 8: "8 MHz (3,3 V)"}
 REFRESH_MS = 3000
 APP = "Pro Micro HID Serial"

@@ -20,7 +20,7 @@ import programmer  # noqa: E402
 
 FW = ROOT / "firmware"
 HID16, HID8 = FW / "HIDBridge-2.0.0-hid-16MHz.hex", FW / "HIDBridge-2.0.0-hid-8MHz.hex"
-CDC16, CDC8 = FW / "HIDBridge-1.1.0-cdc-16MHz.hex", FW / "HIDBridge-1.0.1-cdc-8MHz.hex"
+CDC16, CDC8 = FW / "HIDBridge-1.2.0-cdc-16MHz.hex", FW / "HIDBridge-1.2.0-cdc-8MHz.hex"
 HID_FILES = {16: HID16, 8: HID8}
 CDC_FILES = {16: CDC16, 8: CDC8}
 SIG_OK = "Device signature = 1E 95 87 (ATmega32U4)\n"

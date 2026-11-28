@@ -24,8 +24,8 @@ import oplog  # noqa: E402
 
 HID = {16: ROOT / "firmware" / "HIDBridge-2.0.0-hid-16MHz.hex",
        8: ROOT / "firmware" / "HIDBridge-2.0.0-hid-8MHz.hex"}
-CDC = {16: ROOT / "firmware" / "HIDBridge-1.1.0-cdc-16MHz.hex",
-       8: ROOT / "firmware" / "HIDBridge-1.0.1-cdc-8MHz.hex"}
+CDC = {16: ROOT / "firmware" / "HIDBridge-1.2.0-cdc-16MHz.hex",
+       8: ROOT / "firmware" / "HIDBridge-1.2.0-cdc-8MHz.hex"}
 
 
 def main() -> int:
@@ -53,6 +53,15 @@ def main() -> int:
     start = backup.list_backups()
     if run("modo Serial", lambda: fwflash.flash(CDC, expect="cdc")) != 0:
         return 1
+    serial_state = fwflash.detect_board()
+    print(f"\n  modo Serial: {serial_state['label']} | VID:PID {serial_state.get('vidpid')} | "
+          f"bcd {serial_state.get('release')} | {serial_state.get('manufacturer')} / "
+          f"{serial_state.get('product')} | nº de série {serial_state.get('serial')}")
+    usb_reply = [ln for ln in fwflash.cdc_query(serial_state["port"], ["0 USB"]) if ln.startswith("OK 0")]
+    print(f"  comando USB: {usb_reply}")
+    if not usb_reply or "rev=" not in usb_reply[0]:
+        print("  o firmware Serial não respondeu ao comando USB")
+        results.append(("comando USB", 6))
     first = [b for b in backup.list_backups() if b.path not in {s.path for s in start}][-1]
     original = fwflash.read_hex(first.path)
     if run("modo HID", lambda: fwflash.flash(HID, expect="hid")) != 0:
