@@ -97,6 +97,13 @@ Boards without native USB (Uno, Nano, Mega) are **not** compatible.
 
 ## Installation
 
+**Easiest:** download **Pro-Micro-HID-Serial.exe** from the
+[latest release](https://github.com/yellowpiebr/promicro-hid-serial/releases/latest) and double-click it. It is a single file for Windows 10/11
+(64-bit) and needs neither Python nor the Arduino IDE. Windows may warn that the file
+is not signed: click **More info → Run anyway**.
+
+**From source:**
+
 ```powershell
 git clone https://github.com/yellowpiebr/promicro-hid-serial.git
 ```
