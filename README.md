@@ -1,93 +1,99 @@
 # Pro Micro HID Serial
 
-![Plataforma](https://img.shields.io/badge/plataforma-Windows%2010%20%7C%2011-0078D6)
+**English** | [Português](README.pt-BR.md)
+
+![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D6)
 ![Python](https://img.shields.io/badge/python-3.10%2B-3776AB)
-![Dependências](https://img.shields.io/badge/depend%C3%AAncias-nenhuma%20(stdlib)-success)
-![Placa](https://img.shields.io/badge/placa-ATmega32U4-00979D)
-![Licença](https://img.shields.io/badge/licen%C3%A7a-GPL--3.0-blue)
+![Dependencies](https://img.shields.io/badge/dependencies-none%20(stdlib)-success)
+![Board](https://img.shields.io/badge/board-ATmega32U4-00979D)
+![License](https://img.shields.io/badge/license-GPL--3.0-blue)
 
-Programa para Windows que troca o firmware de um **Arduino Pro Micro (ATmega32U4)**
-entre dois modos, com um clique:
+A Windows program that switches the firmware of an **Arduino Pro Micro (ATmega32U4)**
+between two modes with one click:
 
-| Modo | O que a placa vira no PC |
+| Mode | What the board becomes on the PC |
 |---|---|
-| **Modo HID** | teclado + mouse + canal de controle USB HID, **sem porta COM** |
-| **Modo Serial** | teclado + mouse + **porta COM** (USB CDC) |
+| **HID mode** | keyboard + mouse + USB HID control channel, **no COM port** |
+| **Serial mode** | keyboard + mouse + **COM port** (USB CDC) |
 
-O programa identifica a placa e a frequência dela (16 MHz / 5 V ou 8 MHz / 3,3 V),
-**faz um backup do programa atual**, coloca a placa no modo de gravação sozinho e
-grava a versão certa do firmware. O bootloader da placa nunca é alterado.
+The program identifies the board and its clock (16 MHz / 5 V or 8 MHz / 3.3 V),
+**backs up the current program**, puts the board into programming mode by itself and
+flashes the right firmware version. The board's bootloader is never modified.
+
+> The program's interface and the technical documents in `docs/` are in Portuguese.
+> Interface labels are shown below in Portuguese, with a translation.
 
 ---
 
-## Sumário
+## Contents
 
-- [Recursos](#recursos)
-- [Placas suportadas](#placas-suportadas)
-- [Requisitos](#requisitos)
-- [Instalação](#instalação)
-- [Como usar](#como-usar)
-- [Backup e restauração](#backup-e-restauração)
-- [Como funciona a gravação](#como-funciona-a-gravação)
-- [Segurança](#segurança)
-- [Arquitetura](#arquitetura)
-- [Testes](#testes)
-- [Compilar os firmwares](#compilar-os-firmwares)
-- [Gerar o executável](#gerar-o-executável)
-- [Identidade USB](#identidade-usb)
-- [Recuperar a placa (reset duplo)](#recuperar-a-placa-reset-duplo)
-- [Solução de problemas](#solução-de-problemas)
-- [Limitações conhecidas](#limitações-conhecidas)
-- [Licença](#licença)
+- [Features](#features)
+- [Supported boards](#supported-boards)
+- [Requirements](#requirements)
+- [Installation](#installation)
+- [Usage](#usage)
+- [Backup and restore](#backup-and-restore)
+- [How flashing works](#how-flashing-works)
+- [Safety](#safety)
+- [Architecture](#architecture)
+- [Tests](#tests)
+- [Building the firmware](#building-the-firmware)
+- [Building the executable](#building-the-executable)
+- [USB identity](#usb-identity)
+- [Recovering the board (double reset)](#recovering-the-board-double-reset)
+- [Troubleshooting](#troubleshooting)
+- [Known limitations](#known-limitations)
+- [License](#license)
 
-## Recursos
+## Features
 
-- **Troca de modo em um clique:** *Ativar modo HID* e *Ativar modo Serial*.
-- **Backup obrigatório antes de cada gravação**, com SHA-256 e metadados. Se o backup
-  falhar, nada é gravado.
-- **Restauração** de qualquer backup, com verificação de integridade e de
-  compatibilidade com a placa.
-- **Identificação da placa:** modo (HID ou HID + CDC), VID:PID, fabricante, produto,
-  número de série, frequência, interfaces e conexão.
-- **Detecção sem interferência:** não abre a porta COM nem envia comandos de teclado ou
-  mouse, para não atrapalhar outro programa conectado.
-- **Seleção automática da frequência**, com **bloqueio** se ela não puder ser confirmada.
-- **Entrada automática no bootloader:** comando `BOOT` via HID, reset de 1200 bps pela
-  porta COM ou, se a placa não responder, reset manual (dois toques de RST no GND).
-- **Gravação verificada** byte a byte pelo avrdude, com tempo limite e diagnóstico de
-  falhas: placa desconectada, chip errado, tempo esgotado.
-- **Etapas, progresso e cancelamento** (até o início da gravação).
-- **Histórico** de operações e um **log técnico** de cada uma.
-- **Firmwares com código-fonte:** todo `.hex` gravado é compilado de `firmware/src`, e
-  um script confere que a compilação é idêntica, byte a byte, ao arquivo publicado.
-- **Sem dependências:** só a biblioteca padrão do Python (tkinter, ctypes) e as DLLs
-  do Windows. Não usa pyserial nem hidapi.
+- **One-click mode switch:** *Ativar modo HID* (enable HID mode) and *Ativar modo
+  Serial* (enable Serial mode).
+- **Mandatory backup before every write**, with SHA-256 and metadata. If the backup
+  fails, nothing is written.
+- **Restore** any backup, with integrity and board-compatibility checks.
+- **Board identification:** mode (HID or HID + CDC), VID:PID, manufacturer, product,
+  serial number, clock, interfaces and connection.
+- **Non-intrusive detection:** it does not open the COM port or send keyboard or mouse
+  commands, so it does not disturb another program connected to the board.
+- **Automatic clock selection**, and the write is **blocked** if the clock cannot be
+  confirmed.
+- **Automatic bootloader entry:** `BOOT` command over HID, 1200-baud reset on the COM
+  port or, if the board does not respond, manual reset (tap RST to GND twice).
+- **Write verified** byte by byte by avrdude, with a timeout and failure diagnosis:
+  board disconnected, wrong chip, timeout.
+- **Stages, progress and cancel** (until the write starts).
+- **History** of operations and a **technical log** for each one.
+- **Firmware with source code:** every `.hex` written is built from `firmware/src`, and
+  a script checks that the build is identical, byte by byte, to the published file.
+- **No dependencies:** only the Python standard library (tkinter, ctypes) and Windows
+  DLLs. No pyserial, no hidapi.
 
-## Placas suportadas
+## Supported boards
 
-| Placa | Bootloader (USB) | Frequência | Situação |
+| Board | Bootloader (USB) | Clock | Status |
 |---|---|---|---|
-| Pro Micro 5 V (clone com bootloader Leonardo) | `2341:0036` | 16 MHz | ✅ testado |
-| SparkFun Pro Micro 5 V | `1B4F:9205` | 16 MHz | suportado, não testado |
-| SparkFun Pro Micro 3,3 V | `1B4F:9203` | 8 MHz | suportado, **versões de 8 MHz não testadas em hardware** |
-| Arduino Leonardo | `2341:0036` / `2A03:0036` | 16 MHz | suportado, não testado |
-| Arduino Micro | `2341:0037` | 16 MHz | suportado, não testado |
+| Pro Micro 5 V (clone with Leonardo bootloader) | `2341:0036` | 16 MHz | ✅ tested |
+| SparkFun Pro Micro 5 V | `1B4F:9205` | 16 MHz | supported, not tested |
+| SparkFun Pro Micro 3.3 V | `1B4F:9203` | 8 MHz | supported, **8 MHz builds not tested on hardware** |
+| Arduino Leonardo | `2341:0036` / `2A03:0036` | 16 MHz | supported, not tested |
+| Arduino Micro | `2341:0037` | 16 MHz | supported, not tested |
 
-Placas sem USB nativo (Uno, Nano, Mega) **não** são compatíveis.
+Boards without native USB (Uno, Nano, Mega) are **not** compatible.
 
-## Requisitos
+## Requirements
 
-- **Windows 10 ou 11** (64 bits).
-- Para rodar pelo código-fonte:
-  - **Python 3.10 ou mais novo**, com o tkinter, que vem no instalador oficial;
-  - **avrdude**, o que vem com o [Arduino IDE](https://www.arduino.cc/en/software) no
-    pacote *Arduino AVR Boards* (`%LOCALAPPDATA%\Arduino15\packages\arduino\tools\avrdude\`).
-    Se ele não for encontrado, o programa avisa e não tenta gravar.
-- O executável (ver [Gerar o executável](#gerar-o-executável)) já traz o avrdude e
-  não precisa de Python nem do Arduino IDE.
-- Nenhum driver adicional: o Windows já traz os drivers de HID e de porta COM.
+- **Windows 10 or 11** (64-bit).
+- To run from source:
+  - **Python 3.10 or newer**, with tkinter (included in the official installer);
+  - **avrdude**, the one that ships with the [Arduino IDE](https://www.arduino.cc/en/software)
+    in the *Arduino AVR Boards* package (`%LOCALAPPDATA%\Arduino15\packages\arduino\tools\avrdude\`).
+    If it is not found, the program says so and does not try to write.
+- The executable (see [Building the executable](#building-the-executable)) bundles
+  avrdude and needs neither Python nor the Arduino IDE.
+- No extra drivers: Windows already includes the HID and COM port drivers.
 
-## Instalação
+## Installation
 
 ```powershell
 git clone https://github.com/yellowpiebr/promicro-hid-serial.git
@@ -101,197 +107,198 @@ cd promicro-hid-serial
 py "Pro Micro HID Serial.pyw"
 ```
 
-Ou dê dois cliques em **`Pro Micro HID Serial.pyw`**: a janela abre sem console.
+Or double-click **`Pro Micro HID Serial.pyw`**: the window opens without a console.
 
-## Como usar
+## Usage
 
-A janela tem quatro abas.
+The window has four tabs.
 
-**Placa**
+**Placa (Board)**
 
-1. Conecte **só a placa que vai ser gravada**. A aba mostra o modo atual, a identidade
-   USB e a frequência.
-2. Clique em **Ativar modo HID** ou **Ativar modo Serial** e confirme.
-3. Acompanhe as etapas:
+1. Connect **only the board you are going to flash**. The tab shows the current mode,
+   the USB identity and the clock.
+2. Click **Ativar modo HID** or **Ativar modo Serial** and confirm.
+3. Follow the stages:
 
-   | Etapa | O que acontece |
+   | Stage | What happens |
    |---|---|
-   | Identificar a placa | modo, frequência, quantidade de placas |
-   | Entrar no modo de gravação | `BOOT`, 1200 bps ou reset manual |
-   | Salvar cópia do programa atual | leitura da flash inteira (32 KB) |
-   | Conferir a cópia | SHA-256, estrutura HEX, cobertura da área do programa |
-   | Entrar de novo no modo de gravação | o bootloader sai depois de cada sessão do avrdude |
-   | Gravar e verificar | gravação e verificação byte a byte |
-   | Confirmar o novo modo | a placa volta e é identificada no modo pedido |
+   | Identify the board | mode, clock, number of boards |
+   | Enter programming mode | `BOOT`, 1200 baud or manual reset |
+   | Save a copy of the current program | read of the whole flash (32 KB) |
+   | Check the copy | SHA-256, HEX structure, coverage of the program area |
+   | Enter programming mode again | the bootloader exits after each avrdude session |
+   | Write and verify | write and byte-by-byte verification |
+   | Confirm the new mode | the board comes back and is identified in the requested mode |
 
-| Opção | Para que serve |
+| Option | What it does |
 |---|---|
-| **Cancelar** | interrompe a operação. Fica desativado durante a gravação, para não deixar a placa pela metade |
-| **Reset manual (RST no GND)** | quando a placa não responde ao modo automático (firmware travado ou desconhecido) |
-| **Só simular (não grava)** | mostra o que seria feito, sem alterar a placa |
+| **Cancelar** (Cancel) | stops the operation. Disabled during the write, so the board is never left half-written |
+| **Reset manual (RST no GND)** | for when the board does not respond to the automatic mode (firmware hung or unknown) |
+| **Só simular (não grava)** (simulate only) | shows what would be done, without changing the board |
 
-**Backups:** lista os backups, com a verificação de cada um, e permite restaurar.
-Ver [Backup e restauração](#backup-e-restauração).
+**Backups:** lists the backups, with the check result of each one, and restores them.
+See [Backup and restore](#backup-and-restore).
 
-**Histórico:** todas as operações, com o resultado e o log técnico de cada uma.
+**Histórico (History):** every operation, with its result and technical log.
 
-**Registro:** as mensagens da sessão atual.
+**Registro (Log):** the messages of the current session.
 
-Para testar a detecção sem gravar nada:
+To test detection without writing anything:
 
 ```powershell
 py promicro_gui.py --autoteste
 ```
 
-## Backup e restauração
+## Backup and restore
 
-Antes de **toda** gravação o programa lê a flash inteira e grava dois arquivos em
+Before **every** write, the program reads the whole flash and saves two files in
 `%LOCALAPPDATA%\ProMicroHIDSerial\backups\`:
 
 ```
-AAAAMMDD-HHMMSS_<firmware>.hex    a leitura da flash (32 KB, Intel HEX)
-AAAAMMDD-HHMMSS_<firmware>.json   data, SHA-256, frequência, modo, VID:PID,
-                                  fabricante, produto, nº de série, bootloader
+YYYYMMDD-HHMMSS_<firmware>.hex    the flash read (32 KB, Intel HEX)
+YYYYMMDD-HHMMSS_<firmware>.json   date, SHA-256, clock, mode, VID:PID,
+                                  manufacturer, product, serial number, bootloader
 ```
 
-- O backup é conferido antes de seguir. Se a leitura falhar, o arquivo estiver
-  corrompido ou não cobrir a área do programa, **a gravação é cancelada**.
-- Um backup **nunca é sobrescrito**: se o nome já existir, recebe um sufixo.
-- Para restaurar, use a aba **Backups**. O programa confere:
-  - a integridade (SHA-256 e estrutura HEX);
-  - se o backup tem um programa (o de uma placa vazia não é restaurável);
-  - a frequência: um backup de 16 MHz **não** é gravado numa placa de 8 MHz, e
-    vice-versa;
-  - o número de série: se for de outra placa, o programa avisa antes.
-- A restauração também faz um backup antes e grava só a área do programa. A parte do
-  bootloader contida na leitura é ignorada.
+- The backup is checked before going on. If the read fails, the file is corrupted or it
+  does not cover the program area, **the write is cancelled**.
+- A backup is **never overwritten**: if the name already exists, it gets a suffix.
+- To restore, use the **Backups** tab. The program checks:
+  - integrity (SHA-256 and HEX structure);
+  - that the backup contains a program (a backup of an empty board cannot be restored);
+  - the clock: a 16 MHz backup is **not** written to an 8 MHz board, and vice versa;
+  - the serial number: if the backup is from another board, the program warns first.
+- A restore also makes a backup first, and writes only the program area. The bootloader
+  part contained in the read is ignored.
 
-A pasta de dados pode ser trocada pela variável `PROMICRO_DATA_DIR`. Os logs ficam
-em `logs\` e o histórico em `history.jsonl`, na mesma pasta.
+The data folder can be changed with the `PROMICRO_DATA_DIR` variable. Logs are kept in
+`logs\` and the history in `history.jsonl`, in the same folder.
 
-## Como funciona a gravação
+## How flashing works
 
 ```
- detectar ─► bootloader ─► backup ─► conferir ─► bootloader ─► gravar ─► confirmar
-             (BOOT/1200/   (flash:r)  (SHA-256,   (de novo)    (flash:w,  (modo
-              manual)                  HEX)                      verifica)  pedido?)
+ detect ─► bootloader ─► backup ─► check ─► bootloader ─► write ─► confirm
+           (BOOT/1200/   (flash:r)  (SHA-256,  (again)     (flash:w,  (requested
+            manual)                  HEX)                   verify)    mode?)
 ```
 
-1. **Detecção.**
-   - No **modo HID**: a coleção vendor `0xFF00`, pela API HID do Windows; a versão é
-     lida com o comando `VERSION`.
-   - No **modo Serial**: o VID:PID da porta COM, no registro do Windows.
-2. **Frequência.** O PID `0001` indica 16 MHz e o `0002` indica 8 MHz. Os sketches de
-   fábrica também são reconhecidos. A identidade do bootloader tem a palavra final.
-3. **Bootloader.** O Caterina fica ativo por cerca de 8 s numa porta COM própria.
-   Só portas de bootloader conhecido ou de VID compatível são aceitas.
-4. **Backup e gravação.** O avrdude (`avr109`, 57600 bps, `-D`) lê a flash e depois
-   grava o arquivo, recortado para a área do aplicativo (`< 0x7000`). Cada execução tem
-   tempo limite (padrão 90 s, variável `PROMICRO_AVRDUDE_TIMEOUT`).
-5. **Confirmação.** Só depois que o avrdude confirma a verificação **e** a placa volta
-   no modo pedido, o programa informa sucesso.
+1. **Detection.**
+   - In **HID mode**: the vendor collection `0xFF00`, through the Windows HID API; the
+     version is read with the `VERSION` command.
+   - In **Serial mode**: the COM port's VID:PID, from the Windows registry.
+2. **Clock.** PID `0001` means 16 MHz and `0002` means 8 MHz. Factory sketches are
+   also recognized. The bootloader's identity has the final word.
+3. **Bootloader.** Caterina stays active for about 8 s on its own COM port. Only ports
+   of a known bootloader or of a compatible VID are accepted.
+4. **Backup and write.** avrdude (`avr109`, 57600 baud, `-D`) reads the flash and then
+   writes the file, trimmed to the application area (`< 0x7000`). Each run has a
+   timeout (90 s by default, `PROMICRO_AVRDUDE_TIMEOUT` variable).
+5. **Confirmation.** The program reports success only after avrdude confirms the
+   verification **and** the board comes back in the requested mode.
 
-Códigos de resultado (também usados pela linha de comando e pelo histórico):
+Result codes (also used by the command line and the history):
 
-| Código | Significado |
+| Code | Meaning |
 |---|---|
-| 0 | concluído |
-| 1 | cancelado |
-| 2 | arquivo de firmware inválido |
-| 3 | bootloader não encontrado |
-| 4 | frequência sem versão ou não confirmada |
-| 5 | falha na gravação ou na verificação |
-| 6 | a placa voltou num modo diferente do pedido |
-| 7 | mais de uma placa conectada |
-| 8 | falha no backup (nada foi gravado) |
-| 9 | tempo esgotado |
-| 10 | chip diferente do ATmega32U4 |
-| 11 | placa ou backup incompatível |
-| 12 | placa desconectada ou sem resposta |
-| 13 | avrdude não encontrado |
+| 0 | done |
+| 1 | cancelled |
+| 2 | invalid firmware file |
+| 3 | bootloader not found |
+| 4 | no build for this clock, or clock not confirmed |
+| 5 | write or verification failed |
+| 6 | the board came back in a different mode than requested |
+| 7 | more than one board connected |
+| 8 | backup failed (nothing was written) |
+| 9 | timeout |
+| 10 | chip is not an ATmega32U4 |
+| 11 | incompatible board or backup |
+| 12 | board disconnected or not responding |
+| 13 | avrdude not found |
 
-## Segurança
+## Safety
 
-- **Bootloader e fusíveis nunca são alterados.** Mesmo depois de uma gravação ruim, a
-  placa pode ser recuperada com o reset duplo e um backup.
-- **Sem backup válido, sem gravação.**
-- **Frequência protegida.** Um firmware de 16 MHz numa placa de 8 MHz, ou o contrário,
-  deixa o USB sem funcionar. O programa escolhe a versão pela frequência e **cancela
-  antes de gravar** se ela não puder ser confirmada.
-- **Assinatura do chip:** se o avrdude não ler `1E 95 87` (ATmega32U4), nada é gravado.
-- **Uma placa por vez:** com mais de uma placa compatível, a gravação é recusada.
-- **A gravação não é cancelável** depois de iniciada, para não deixar a flash pela
-  metade. Se ela falhar, o programa explica como recuperar a placa.
-- **Sem internet:** o programa não envia nada para fora do computador.
+- **The bootloader and fuses are never changed.** Even after a bad write, the board can
+  be recovered with the double reset and a backup.
+- **No valid backup, no write.**
+- **Clock protection.** A 16 MHz firmware on an 8 MHz board, or the other way round,
+  leaves USB not working. The program picks the build by clock and **cancels before
+  writing** if the clock cannot be confirmed.
+- **Chip signature:** if avrdude does not read `1E 95 87` (ATmega32U4), nothing is
+  written.
+- **One board at a time:** with more than one compatible board connected, the write is
+  refused.
+- **The write cannot be cancelled** once started, so the flash is never left
+  half-written. If it fails, the program explains how to recover the board.
+- **No internet:** the program sends nothing outside the computer.
 
-## Arquitetura
+## Architecture
 
 ```
 promicro-hid-serial/
-├─ Pro Micro HID Serial.pyw   abridor sem console; --verificar confere o .exe
-├─ promicro_gui.py            interface (tkinter): abas Placa, Backups, Histórico, Registro
-├─ fwflash.py                 orquestra: detectar, backup, gravar, confirmar, restaurar
-├─ backup.py                  backups: nomes únicos, metadados, SHA-256, compatibilidade
-├─ programmer.py              avrdude: localizar, executar com tempo limite, diagnosticar
-├─ usbdetect.py               detecção: registro do Windows, HID, portas COM, frequência
-├─ hidproto.py                protocolo do canal de controle (Feature Report 1, CRC-8)
-├─ winhid.py                  API HID do Windows via ctypes
-├─ hexfile.py                 Intel HEX: leitura estrita, validação de firmware
-├─ usb_ids.py                 tabela única de VID/PID e parâmetros do ATmega32U4
-├─ oplog.py                   etapas, log técnico por operação, histórico
-├─ firmware/                  os 4 firmwares gravados (HID 2.0.0 e Serial 1.2.0, 16 e 8 MHz)
-│  ├─ src/                    código-fonte dos firmwares e definição de placa
-│  └─ legacy/                 Serial 1.1.0 antigo (só binário, não usado)
-├─ docs/
-│  ├─ FIRMWARE.md             código-fonte, compilação e auditoria dos firmwares
-│  ├─ PROTOCOL.md             protocolo HID do firmware 2.x
-│  └─ USB.md                  auditoria de VID/PID e identidade USB
-├─ tests/                     testes automáticos (placa simulada)
-│  └─ hardware/               teste manual com a placa real
+├─ Pro Micro HID Serial.pyw   launcher without console; --verificar checks the .exe
+├─ promicro_gui.py            interface (tkinter): Board, Backups, History, Log tabs
+├─ fwflash.py                 orchestration: detect, back up, write, confirm, restore
+├─ backup.py                  backups: unique names, metadata, SHA-256, compatibility
+├─ programmer.py              avrdude: locate, run with timeout, diagnose
+├─ usbdetect.py               detection: Windows registry, HID, COM ports, clock
+├─ hidproto.py                control channel protocol (Feature Report 1, CRC-8)
+├─ winhid.py                  Windows HID API through ctypes
+├─ hexfile.py                 Intel HEX: strict reading, firmware validation
+├─ usb_ids.py                 single table of VID/PID and ATmega32U4 parameters
+├─ oplog.py                   stages, technical log per operation, history
+├─ firmware/                  the 4 firmwares written (HID 2.0.0 and Serial 1.2.0, 16 and 8 MHz)
+│  ├─ src/                    firmware source code and board definition
+│  └─ legacy/                 old Serial 1.1.0 (binary only, not used)
+├─ docs/                      technical documents (in Portuguese)
+│  ├─ FIRMWARE.md             firmware source, build and audit
+│  ├─ PROTOCOL.md             HID protocol of firmware 2.x
+│  └─ USB.md                  VID/PID audit and USB identity
+├─ tests/                     automated tests (simulated board)
+│  └─ hardware/               manual test with the real board
 └─ tools/
-   ├─ build_exe.py            gera e testa o .exe
-   └─ build_firmware.py       compila os firmwares e confere com os .hex
+   ├─ build_exe.py            builds and tests the .exe
+   └─ build_firmware.py       builds the firmware and compares it with the .hex files
 ```
 
-A divisão em módulos separa o que depende do Windows (`winhid`, `usbdetect`) e do
-avrdude (`programmer`) da lógica de gravação. Assim, a lógica pode ser testada com uma
-placa simulada.
+The modules separate what depends on Windows (`winhid`, `usbdetect`) and on avrdude
+(`programmer`) from the flashing logic, so the logic can be tested with a simulated
+board.
 
-## Testes
+## Tests
 
-Testes automáticos, sem placa (uma placa simulada substitui o USB e o avrdude):
+Automated tests, without a board (a simulated board replaces USB and avrdude):
 
 ```powershell
 py -m unittest discover -s tests -v
 ```
 
-Eles cobrem a validação de HEX, a detecção, o protocolo, o backup, a restauração e as
-falhas: leitura do backup, backup corrompido, chip errado, tempo esgotado,
-cancelamento, desconexão, verificação não confirmada, mais de uma placa e frequência
-errada.
+They cover HEX validation, detection, the protocol, backup, restore and failures:
+backup read failure, corrupted backup, wrong chip, timeout, cancellation, disconnection,
+unconfirmed verification, more than one board and wrong clock.
 
-Teste com a **placa real**, que grava a placa três vezes e a deixa como estava:
+Test with the **real board**, which writes the board three times and leaves it as it
+was:
 
 ```powershell
 py tests\hardware\hw_roundtrip.py
 ```
 
-## Compilar os firmwares
+## Building the firmware
 
-Com o Arduino IDE 2 e o core *Arduino AVR Boards* 1.8.8:
+With the Arduino IDE 2 and the *Arduino AVR Boards* 1.8.8 core:
 
 ```powershell
 py tools\build_firmware.py
 ```
 
-O script compila os quatro firmwares de `firmware/src` numa pasta temporária e confere
-que eles são **idênticos** aos `.hex` publicados. Com `--write`, grava os arquivos
-compilados em `firmware/`. Versões, compilação pelo IDE e auditoria em
-[docs/FIRMWARE.md](docs/FIRMWARE.md).
+The script builds the four firmwares from `firmware/src` in a temporary folder and
+checks that they are **identical** to the published `.hex` files. With `--write`, it
+saves the built files to `firmware/`. Versions, building from the IDE and the audit are
+in [docs/FIRMWARE.md](docs/FIRMWARE.md) (in Portuguese).
 
-## Gerar o executável
+## Building the executable
 
-Um `.exe` único, que roda sem Python e com o avrdude embutido:
+A single `.exe` that runs without Python, with avrdude bundled:
 
 ```powershell
 py -m pip install pyinstaller
@@ -301,119 +308,118 @@ py -m pip install pyinstaller
 py tools\build_exe.py
 ```
 
-O script acha o avrdude do Arduino IDE, gera `dist\Pro Micro HID Serial.exe` e o testa
-sozinho numa pasta vazia (`--verificar`): firmwares, avrdude embutido e uma simulação
-de cada modo.
+The script finds the Arduino IDE's avrdude, builds `dist\Pro Micro HID Serial.exe` and
+tests it alone in an empty folder (`--verificar`): firmware files, bundled avrdude and a
+simulation of each mode.
 
-> O avrdude é distribuído sob a licença GPL. Ao distribuir o `.exe`, mantenha a
-> licença do avrdude junto.
+> avrdude is distributed under the GPL. When you distribute the `.exe`, include the
+> avrdude license with it.
 
-## Identidade USB
+## USB identity
 
-| Firmware | VID:PID | Frequência |
+| Firmware | VID:PID | Clock |
 |---|---|---|
-| modo HID 2.0.0 e modo Serial 1.2.0 | `1209:0001` | 16 MHz |
-| modo HID 2.0.0 e modo Serial 1.2.0 | `1209:0002` | 8 MHz |
+| HID mode 2.0.0 and Serial mode 1.2.0 | `1209:0001` | 16 MHz |
+| HID mode 2.0.0 and Serial mode 1.2.0 | `1209:0002` | 8 MHz |
 
-Os firmwares usam o VID `0x1209` ([pid.codes](https://pid.codes)) com **Test PIDs**,
-reservados para **testes privados**: eles não são únicos e **não** devem ser usados em
-dispositivos distribuídos, vendidos ou fabricados. Detalhes e auditoria completa em
-[docs/USB.md](docs/USB.md).
+The firmware uses VID `0x1209` ([pid.codes](https://pid.codes)) with **Test PIDs**,
+reserved for **private testing**: they are not unique and must **not** be used in
+devices that are distributed, sold or manufactured. Details and the full audit are in
+[docs/USB.md](docs/USB.md) (in Portuguese).
 
-## Recuperar a placa (reset duplo)
+## Recovering the board (double reset)
 
-Se uma gravação falhar, ou se a placa parar de aparecer no Windows, **ela não está
-perdida**. O bootloader fica numa área da memória que este programa nunca grava, e
-ele sempre aceita um firmware novo pelo **reset duplo**.
+If a write fails, or the board stops showing up in Windows, **it is not lost**. The
+bootloader lives in a memory area that this program never writes, and it always accepts
+new firmware through the **double reset**.
 
-**Quando usar**
+**When to use it**
 
-- a placa aparece como **"Dispositivo USB desconhecido"** ou não aparece;
-- a gravação parou no meio (cabo solto, PC desligou);
-- o programa diz que não conseguiu colocar a placa no modo de gravação;
-- o firmware atual não é deste projeto e não responde ao modo automático.
+- the board shows up as **"Unknown USB Device"**, or does not show up at all;
+- the write stopped halfway (loose cable, PC shut down);
+- the program says it could not put the board into programming mode;
+- the current firmware is not from this project and does not respond to the automatic
+  mode.
 
-**Como fazer**
+**How to do it**
 
-1. Deixe a placa conectada ao PC.
-2. No programa, marque **Reset manual (RST no GND)**.
-3. Clique em **Ativar modo HID** ou **Ativar modo Serial** e confirme. Para voltar a um
-   programa anterior, use **Restaurar** na aba **Backups**.
-4. Quando aparecer a faixa amarela **"Dê DOIS toques rápidos de RST no GND"**, encoste
-   o pino **RST** no pino **GND** duas vezes seguidas, em menos de um segundo. Use um
-   fio ou uma pinça.
-   - No Pro Micro, os pinos ficam lado a lado, marcados `RST` e `GND`.
-   - No Leonardo e no Micro, aperte o botão **RESET** duas vezes.
-5. O bootloader fica ativo por cerca de **8 segundos**, numa porta COM própria. Em
-   muitas placas, um LED pisca ou pulsa nesse tempo. O programa espera até 30 s por
-   essa porta e grava sozinho.
+1. Leave the board connected to the PC.
+2. In the program, check **Reset manual (RST no GND)**.
+3. Click **Ativar modo HID** or **Ativar modo Serial** and confirm. To go back to a
+   previous program, use **Restaurar** (Restore) in the **Backups** tab.
+4. When the yellow banner **"Dê DOIS toques rápidos de RST no GND"** ("tap RST to GND
+   twice, quickly") appears, touch the **RST** pin to the **GND** pin twice in a row,
+   within one second. Use a wire or tweezers.
+   - On the Pro Micro, the pins are next to each other, labeled `RST` and `GND`.
+   - On the Leonardo and the Micro, press the **RESET** button twice.
+5. The bootloader stays active for about **8 seconds**, on its own COM port. On many
+   boards an LED blinks or pulses during that time. The program waits up to 30 s for
+   that port and writes by itself.
 
 ```
-   Pro Micro (lado dos pinos)
+   Pro Micro (pin side)
    ┌───────────────────────────┐
-   │ RAW  GND  RST  VCC  A3 ...│   encoste RST no GND
-   │       └─┬──┘              │   duas vezes, rápido
+   │ RAW  GND  RST  VCC  A3 ...│   touch RST to GND
+   │       └─┬──┘              │   twice, quickly
    └─────────┼─────────────────┘
-             fio
+             wire
 ```
 
-> A posição exata dos pinos varia entre clones. Confira as marcações impressas na placa.
+> The exact pin position varies between clones. Check the labels printed on the board.
 
-**Se não der certo**
+**If it does not work**
 
-| O que acontece | O que fazer |
+| What happens | What to do |
 |---|---|
-| O programa não encontra o bootloader | dê os toques **depois** que a faixa amarela aparecer, não antes. Se ainda assim falhar, os toques podem ter sido lentos ou fracos: tente de novo, mais rápido e firme |
-| A gravação termina, mas a placa continua "desconhecida" | a frequência pode estar errada. Confira se a placa é de 5 V/16 MHz ou de 3,3 V/8 MHz. O programa grava a versão que o bootloader indica |
-| Nem o bootloader aparece depois do reset duplo | o bootloader pode ter sido apagado por outra ferramenta, por exemplo "Gravar bootloader" no Arduino IDE ou um programador ISP. Este programa não consegue gravar o bootloader: é preciso um programador ISP |
+| The program does not find the bootloader | tap **after** the yellow banner appears, not before. If it still fails, the taps may have been too slow or too light: try again, faster and firmer |
+| The write finishes, but the board is still "unknown" | the clock may be wrong. Check whether the board is 5 V/16 MHz or 3.3 V/8 MHz. The program writes the build that the bootloader indicates |
+| Not even the bootloader shows up after the double reset | the bootloader may have been erased by another tool, for example "Burn Bootloader" in the Arduino IDE or an ISP programmer. This program cannot write the bootloader: you need an ISP programmer |
 
-> Este programa **nunca** apaga o bootloader nem altera os fusíveis. O reset duplo
-> funciona depois de qualquer falha causada por ele.
+> This program **never** erases the bootloader or changes the fuses. The double reset
+> works after any failure it causes.
 
-## Solução de problemas
+## Troubleshooting
 
-| Sintoma | O que fazer |
+| Symptom | What to do |
 |---|---|
-| "Nenhuma placa reconhecida" | troque o cabo (alguns só carregam) ou a porta USB |
-| "Há mais de um Arduino conectado" | desconecte as outras placas compatíveis |
-| A placa não entra no modo de gravação | marque **Reset manual**, clique no botão e encoste RST no GND duas vezes quando pedido |
-| "avrdude não encontrado" | instale o Arduino IDE e o pacote *Arduino AVR Boards*, ou use o `.exe` |
-| "Gravação proibida: não foi possível confirmar..." | a placa ou o bootloader não são reconhecidos. O programa não grava para não travar o USB |
-| A gravação falhou | a placa não perde o bootloader. Ver [Recuperar a placa](#recuperar-a-placa-reset-duplo) |
-| A placa não aparece depois da gravação | aguarde alguns segundos; o Windows pode levar um tempo para instalar o dispositivo novo |
+| "Nenhuma placa reconhecida" (no board recognized) | try another cable (some only charge) or another USB port |
+| "Há mais de um Arduino conectado" (more than one Arduino connected) | disconnect the other compatible boards |
+| The board does not enter programming mode | check **Reset manual**, click the button and tap RST to GND twice when asked |
+| "avrdude não encontrado" (avrdude not found) | install the Arduino IDE and the *Arduino AVR Boards* package, or use the `.exe` |
+| "Gravação proibida: não foi possível confirmar..." (write blocked: could not confirm...) | the board or the bootloader is not recognized. The program does not write, so it cannot break USB |
+| The write failed | the board does not lose its bootloader. See [Recovering the board](#recovering-the-board-double-reset) |
+| The board does not show up after the write | wait a few seconds; Windows may take a while to install the new device |
 
-O log técnico de cada operação fica na aba **Histórico** (*Ver log*).
+The technical log of each operation is in the **Histórico** tab (*Ver log*, view log).
 
-## Limitações conhecidas
+## Known limitations
 
-- Somente **Windows**: a detecção e o acesso HID usam APIs do Windows.
-- As versões de **8 MHz** foram compiladas e conferidas, mas **não testadas** numa
-  placa de 3,3 V.
-- O modo Serial 1.2.0 reconstrói as funções do 1.1.0, cujo código-fonte se perdeu.
-  O 1.1.0 original fica em `firmware/legacy/` (só binário, não usado). Ver
+- **Windows only:** detection and HID access use Windows APIs.
+- The **8 MHz** builds were compiled and checked, but **not tested** on a 3.3 V board.
+- Serial mode 1.2.0 rebuilds the features of 1.1.0, whose source code was lost. The
+  original 1.1.0 is kept in `firmware/legacy/` (binary only, not used). See
   [docs/FIRMWARE.md](docs/FIRMWARE.md).
-- Com um bootloader desconhecido e um firmware desconhecido, a frequência não pode ser
-  confirmada e a gravação é bloqueada.
-- O programa troca o firmware, mas **não envia comandos de teclado e mouse**. Isso é
-  papel do software que controla a placa em cada modo.
+- With an unknown bootloader and an unknown firmware, the clock cannot be confirmed and
+  the write is blocked.
+- The program switches the firmware, but **does not send keyboard and mouse
+  commands**. That is the job of the software that controls the board in each mode.
 
-## Licença
+## License
 
 Copyright (C) 2026 yellowpiebr
 
-O código deste repositório (`*.py`, `*.pyw` e o código-fonte dos firmwares em
-`firmware/src`) é software livre: você pode
-redistribuí-lo e/ou modificá-lo sob os termos da
-[GNU General Public License versão 3](LICENSE), publicada pela Free Software
-Foundation. Quem distribuir uma versão modificada deve publicar também o código-fonte,
-sob a mesma licença.
+The code in this repository (`*.py`, `*.pyw` and the firmware source code in
+`firmware/src`) is free software: you can redistribute it and/or modify it under the
+terms of the [GNU General Public License version 3](LICENSE), as published by the Free
+Software Foundation. Anyone who distributes a modified version must also publish its
+source code, under the same license.
 
-Este programa é distribuído na esperança de ser útil, mas **sem nenhuma garantia**;
-veja a licença para os detalhes.
+This program is distributed in the hope that it will be useful, but **without any
+warranty**; see the license for details.
 
-Os firmwares em `firmware/` (`*.hex`) incluem componentes de terceiros que têm
-licenças próprias, compatíveis com a GPL-3.0:
+The firmware files in `firmware/` (`*.hex`) include third-party components with their
+own licenses, compatible with GPL-3.0:
 
-- o core *Arduino AVR* e a biblioteca *Keyboard*, ambos sob a LGPL-2.1;
-- o avrdude, que é usado pelo programa mas **não** faz parte deste repositório, sob a
+- the *Arduino AVR* core and the *Keyboard* library, both under LGPL-2.1;
+- avrdude, which the program uses but which is **not** part of this repository, under
   GPL-2.0.
