@@ -19,6 +19,7 @@ import threading
 import tkinter as tk
 import traceback
 from pathlib import Path
+from tkinter import font as tkfont
 from tkinter import messagebox, ttk
 from tkinter.scrolledtext import ScrolledText
 
@@ -198,11 +199,10 @@ class ProMicroApp:
                            fg=ICON_COLOR["wait"], font=("Segoe UI", 9))
             lbl.grid(row=r, column=c, sticky="w", padx=(0, 12))
             self.stage_lbl[key] = (lbl, title)
-        # last step message: always visible inside the Stages box, in a fixed two-line area
-        # (the window never changes size because of it)
-        self.l_last = tk.Label(self.stages_box, text="", fg="#555", wraplength=690, justify="left",
-                               anchor="nw", height=2, font=("Segoe UI", 9))
-        self.l_last.grid(row=3, column=0, columnspan=3, sticky="we", pady=(4, 0))
+        # last step message: always visible inside the Stages box, on one line (longer
+        # messages end in "…"; the full text is in the Log tab)
+        self.l_last = tk.Label(self.stages_box, text="", fg="#555", anchor="w", font=("Segoe UI", 9))
+        self.l_last.grid(row=3, column=0, columnspan=3, sticky="we", pady=(2, 0))
         self.bar = ttk.Progressbar(tab, mode="determinate", maximum=len(oplog.STAGE_KEYS), value=0)
         self.bar.pack(fill="x", pady=(8, 0))
         if self.state.get("label"):
@@ -266,10 +266,20 @@ class ProMicroApp:
         self.log.configure(state="disabled")
         line = text.strip()
         if line and not line.startswith("—"):
-            self.l_last.configure(text=line)
+            self._set_status(line)
         if line == t("tap_rst_now"):
             self.banner.pack(fill="x", pady=(8, 0), before=self.stages_box)
             self._fit_height()
+
+    def _set_status(self, text: str, width: int = 690) -> None:
+        """Shows ``text`` on the one-line status, cut with "…" if it does not fit."""
+        f = tkfont.Font(font=self.l_last.cget("font"))
+        text = " ".join(text.split())
+        if f.measure(text) > width:
+            while text and f.measure(text + "…") > width:
+                text = text[:-1]
+            text = text.rstrip() + "…"
+        self.l_last.configure(text=text)
 
     def clear_log(self) -> None:
         self.log.configure(state="normal")
