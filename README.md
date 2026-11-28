@@ -35,6 +35,7 @@ grava a versão certa do firmware. O bootloader da placa nunca é alterado.
 - [Compilar os firmwares](#compilar-os-firmwares)
 - [Gerar o executável](#gerar-o-executável)
 - [Identidade USB](#identidade-usb)
+- [Recuperar a placa (reset duplo)](#recuperar-a-placa-reset-duplo)
 - [Solução de problemas](#solução-de-problemas)
 - [Limitações conhecidas](#limitações-conhecidas)
 - [Licença](#licença)
@@ -319,6 +320,56 @@ reservados para **testes privados**: eles não são únicos e **não** devem ser
 dispositivos distribuídos, vendidos ou fabricados. Detalhes e auditoria completa em
 [docs/USB.md](docs/USB.md).
 
+## Recuperar a placa (reset duplo)
+
+Se uma gravação falhar, ou se a placa parar de aparecer no Windows, **ela não está
+perdida**. O bootloader fica numa área da memória que este programa nunca grava, e
+ele sempre aceita um firmware novo pelo **reset duplo**.
+
+**Quando usar**
+
+- a placa aparece como **"Dispositivo USB desconhecido"** ou não aparece;
+- a gravação parou no meio (cabo solto, PC desligou);
+- o programa diz que não conseguiu colocar a placa no modo de gravação;
+- o firmware atual não é deste projeto e não responde ao modo automático.
+
+**Como fazer**
+
+1. Deixe a placa conectada ao PC.
+2. No programa, marque **Reset manual (RST no GND)**.
+3. Clique em **Ativar modo HID** ou **Ativar modo Serial** e confirme. Para voltar a um
+   programa anterior, use **Restaurar** na aba **Backups**.
+4. Quando aparecer a faixa amarela **"Dê DOIS toques rápidos de RST no GND"**, encoste
+   o pino **RST** no pino **GND** duas vezes seguidas, em menos de um segundo. Use um
+   fio ou uma pinça.
+   - No Pro Micro, os pinos ficam lado a lado, marcados `RST` e `GND`.
+   - No Leonardo e no Micro, aperte o botão **RESET** duas vezes.
+5. O bootloader fica ativo por cerca de **8 segundos**, numa porta COM própria. Em
+   muitas placas, um LED pisca ou pulsa nesse tempo. O programa espera até 30 s por
+   essa porta e grava sozinho.
+
+```
+   Pro Micro (lado dos pinos)
+   ┌───────────────────────────┐
+   │ RAW  GND  RST  VCC  A3 ...│   encoste RST no GND
+   │       └─┬──┘              │   duas vezes, rápido
+   └─────────┼─────────────────┘
+             fio
+```
+
+> A posição exata dos pinos varia entre clones. Confira as marcações impressas na placa.
+
+**Se não der certo**
+
+| O que acontece | O que fazer |
+|---|---|
+| O programa não encontra o bootloader | dê os toques **depois** que a faixa amarela aparecer, não antes. Se ainda assim falhar, os toques podem ter sido lentos ou fracos: tente de novo, mais rápido e firme |
+| A gravação termina, mas a placa continua "desconhecida" | a frequência pode estar errada. Confira se a placa é de 5 V/16 MHz ou de 3,3 V/8 MHz. O programa grava a versão que o bootloader indica |
+| Nem o bootloader aparece depois do reset duplo | o bootloader pode ter sido apagado por outra ferramenta, por exemplo "Gravar bootloader" no Arduino IDE ou um programador ISP. Este programa não consegue gravar o bootloader: é preciso um programador ISP |
+
+> Este programa **nunca** apaga o bootloader nem altera os fusíveis. O reset duplo
+> funciona depois de qualquer falha causada por ele.
+
 ## Solução de problemas
 
 | Sintoma | O que fazer |
@@ -328,7 +379,7 @@ dispositivos distribuídos, vendidos ou fabricados. Detalhes e auditoria complet
 | A placa não entra no modo de gravação | marque **Reset manual**, clique no botão e encoste RST no GND duas vezes quando pedido |
 | "avrdude não encontrado" | instale o Arduino IDE e o pacote *Arduino AVR Boards*, ou use o `.exe` |
 | "Gravação proibida: não foi possível confirmar..." | a placa ou o bootloader não são reconhecidos. O programa não grava para não travar o USB |
-| A gravação falhou | a placa não perde o bootloader: dê dois toques de RST no GND e tente de novo, ou restaure um backup |
+| A gravação falhou | a placa não perde o bootloader. Ver [Recuperar a placa](#recuperar-a-placa-reset-duplo) |
 | A placa não aparece depois da gravação | aguarde alguns segundos; o Windows pode levar um tempo para instalar o dispositivo novo |
 
 O log técnico de cada operação fica na aba **Histórico** (*Ver log*).
