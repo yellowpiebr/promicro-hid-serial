@@ -229,7 +229,7 @@ class ProMicroApp:
         row.pack(fill="x", pady=(6, 0))
         self.b_bk_restore = ttk.Button(row, text=t("btn_restore_selected"), command=self.do_restore_backup)
         self.b_bk_restore.pack(side="left")
-        ttk.Button(row, text=t("btn_check_again"), command=self.reload_backups).pack(side="left", padx=6)
+        ttk.Button(row, text=t("btn_refresh"), command=self.reload_backups).pack(side="left", padx=6)
         ttk.Button(row, text=t("btn_open_folder"),
                    command=lambda: os.startfile(backup.backups_dir())).pack(side="right")
 
@@ -563,7 +563,12 @@ def autotest() -> int:
     Also switches the language once, to check that the window can be rebuilt.
     """
     import tempfile
-    os.environ.setdefault("PROMICRO_DATA_DIR", tempfile.mkdtemp(prefix="promicro_autoteste_"))
+    if "PROMICRO_DATA_DIR" not in os.environ:        # temporary folder, removed at the end
+        import atexit
+        import shutil
+        tmp = tempfile.mkdtemp(prefix="promicro_autoteste_")
+        os.environ["PROMICRO_DATA_DIR"] = tmp
+        atexit.register(shutil.rmtree, tmp, ignore_errors=True)
     root = tk.Tk()
     app = ProMicroApp(root)
     out = []

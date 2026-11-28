@@ -78,6 +78,15 @@ class TestBackupSafety(FlashCase):
         self.assertEqual(self.go(), fwflash.WRONG_CHIP)
         self.assertEqual(self.writes(), [])
 
+    def test_never_touches_the_real_data_folder(self):
+        import os
+
+        import fakeboard
+        import oplog
+        real = os.path.join(os.environ.get("LOCALAPPDATA", ""), "ProMicroHIDSerial")
+        self.assertNotEqual(os.path.normcase(str(oplog.data_dir())), os.path.normcase(real))
+        self.assertTrue(str(oplog.data_dir()).startswith(fakeboard._TMP_ROOT))
+
     def test_backups_never_overwritten(self):
         st = {"version": "x"}
         a = backup.new_backup_path(st)

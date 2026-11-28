@@ -338,7 +338,6 @@ MESSAGES: dict[str, dict[str, str]] = {
     "col_program": {"pt": "Programa", "en": "Program"},
     "col_status": {"pt": "Situação", "en": "Status"},
     "btn_restore_selected": {"pt": "Restaurar backup selecionado", "en": "Restore selected backup"},
-    "btn_check_again": {"pt": "Verificar de novo", "en": "Check again"},
     "btn_open_folder": {"pt": "Abrir pasta", "en": "Open folder"},
     "col_start": {"pt": "Início", "en": "Start"},
     "col_operation": {"pt": "Operação", "en": "Operation"},

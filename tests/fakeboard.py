@@ -24,6 +24,15 @@ import programmer  # noqa: E402
 # them; tests/test_i18n.py covers English.
 i18n.set_language("pt")
 
+# Every test uses temporary data folders, never the user's real one
+# (%LOCALAPPDATA%\ProMicroHIDSerial); they are all removed when the tests end.
+import atexit  # noqa: E402
+import shutil  # noqa: E402
+
+_TMP_ROOT = tempfile.mkdtemp(prefix="promicro_tests_")
+atexit.register(shutil.rmtree, _TMP_ROOT, ignore_errors=True)
+os.environ["PROMICRO_DATA_DIR"] = tempfile.mkdtemp(dir=_TMP_ROOT)
+
 FW = ROOT / "firmware"
 HID16, HID8 = FW / "HIDBridge-2.0.0-hid-16MHz.hex", FW / "HIDBridge-2.0.0-hid-8MHz.hex"
 CDC16, CDC8 = FW / "HIDBridge-1.2.0-cdc-16MHz.hex", FW / "HIDBridge-1.2.0-cdc-8MHz.hex"
@@ -103,7 +112,7 @@ class FakeBoard:
 
 def install(board: FakeBoard, test):
     """Connects the virtual board to fwflash; restores everything at the end of the test."""
-    data = tempfile.mkdtemp(prefix="promicro_test_")
+    data = tempfile.mkdtemp(prefix="board_", dir=_TMP_ROOT)
     old_env = os.environ.get("PROMICRO_DATA_DIR")
     os.environ["PROMICRO_DATA_DIR"] = data
     saved = {n: getattr(fwflash, n) for n in ("detect_board", "active_ports", "port_identity",

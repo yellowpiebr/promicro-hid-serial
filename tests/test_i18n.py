@@ -68,7 +68,7 @@ class TestEnglishFlow(unittest.TestCase):
         self.assertIn(i18n.MESSAGES["sim_done"]["en"], self.steps)
 
     def test_hex_error_in_english(self):
-        f = Path(tempfile.mkdtemp()) / "t.hex"
+        f = Path(tempfile.mkdtemp(dir=fakeboard._TMP_ROOT)) / "t.hex"
         f.write_text(":0400000000000000FF\n:00000001FF\n", encoding="ascii")
         with self.assertRaisesRegex(hexfile.HexError, "invalid HEX checksum"):
             hexfile.read_hex(f)
@@ -77,7 +77,7 @@ class TestEnglishFlow(unittest.TestCase):
 class TestLanguageSelection(unittest.TestCase):
     def setUp(self):
         self.old_env = {k: os.environ.get(k) for k in ("PROMICRO_DATA_DIR", "PROMICRO_LANG")}
-        os.environ["PROMICRO_DATA_DIR"] = tempfile.mkdtemp(prefix="promicro_i18n_")
+        os.environ["PROMICRO_DATA_DIR"] = tempfile.mkdtemp(prefix="i18n_", dir=fakeboard._TMP_ROOT)
         os.environ.pop("PROMICRO_LANG", None)
 
     def tearDown(self):

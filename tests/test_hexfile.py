@@ -8,13 +8,13 @@ import hexfile
 
 
 def write(text: str) -> Path:
-    f = Path(tempfile.mkdtemp()) / "t.hex"
+    f = Path(tempfile.mkdtemp(dir=fakeboard._TMP_ROOT)) / "t.hex"
     f.write_text(text, encoding="ascii")
     return f
 
 
 def hexdata(mem: dict) -> Path:
-    f = Path(tempfile.mkdtemp()) / "t.hex"
+    f = Path(tempfile.mkdtemp(dir=fakeboard._TMP_ROOT)) / "t.hex"
     hexfile.write_hex(mem, f)
     return f
 
