@@ -54,9 +54,9 @@ def main() -> int:
     if run("modo Serial", lambda: fwflash.flash(CDC, expect="cdc")) != 0:
         return 1
     serial_state = fwflash.detect_board()
-    print(f"\n  modo Serial: {serial_state['label']} | VID:PID {serial_state.get('vidpid')} | "
-          f"bcd {serial_state.get('release')} | {serial_state.get('manufacturer')} / "
-          f"{serial_state.get('product')} | nº de série {serial_state.get('serial')}")
+    vp = serial_state.get("vidpid")
+    print(f"\n  modo Serial: {serial_state['label']} | VID:PID {f'{vp[0]:04X}:{vp[1]:04X}' if vp else '-'} | "
+          f"produto {serial_state.get('product') or '-'} | nº de série {serial_state.get('serial') or '-'}")
     usb_reply = [ln for ln in fwflash.cdc_query(serial_state["port"], ["0 USB"]) if ln.startswith("OK 0")]
     print(f"  comando USB: {usb_reply}")
     if not usb_reply or "rev=" not in usb_reply[0]:

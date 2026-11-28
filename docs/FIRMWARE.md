@@ -10,7 +10,7 @@ resultado é **idêntico, byte a byte**, aos `.hex` publicados.
 |---|---|---|---|---|---|---|
 | `HIDBridge-2.0.0-hid-16MHz.hex` | HID | 16 | `src/HIDBridge` | 14 324 | `1209:0001` bcd `0200` | ✅ testado |
 | `HIDBridge-2.0.0-hid-8MHz.hex` | HID | 8 | `src/HIDBridge` | 14 330 | `1209:0002` bcd `0200` | não testado |
-| `HIDBridge-1.2.0-cdc-16MHz.hex` | Serial | 16 | `src/HIDBridge_CDC` | 15 192 | `1209:0001` bcd `0120` | não testado |
+| `HIDBridge-1.2.0-cdc-16MHz.hex` | Serial | 16 | `src/HIDBridge_CDC` | 15 192 | `1209:0001` bcd `0120` | ✅ testado |
 | `HIDBridge-1.2.0-cdc-8MHz.hex` | Serial | 8 | `src/HIDBridge_CDC` | 15 202 | `1209:0002` bcd `0120` | não testado |
 | `legacy/HIDBridge-1.1.0-cdc-16MHz.hex` | Serial | 16 | **perdido** | 14 616 | `1209:0001` bcd `0110` | original da placa; **não usado** |
 
@@ -99,6 +99,20 @@ Diferenças:
 - os textos `INFO` e `EVT READY` mostram `1.2.0`.
 
 Os comandos e o protocolo de texto são os mesmos.
+
+**Teste numa placa real** (Pro Micro 5 V, 16 MHz, bootloader `2341:0036`), com
+`tests/hardware/hw_roundtrip.py`:
+
+- gravação com backup antes e verificação de 15 192 bytes;
+- o Windows enumerou a placa como `1209:0001`, com porta COM, produto
+  "HIDAutomation Bridge" e o número de série do chip, o mesmo que a placa tem no modo
+  HID. Isso confirma que o `CdcIdentity` serve os descritores;
+- `INFO` → `HIDBridge 1.2.0 proto=1`;
+- `0 USB` → `OK 0 1209:0001 rev=0120 sn=<série do chip>`;
+- depois, a gravação do modo HID e a restauração do backup inicial também deram certo.
+
+O teclado e o mouse no modo Serial não foram exercitados neste teste. O código deles é
+o mesmo do 1.0.1.
 
 ## 4. Verificações em cada arquivo
 
