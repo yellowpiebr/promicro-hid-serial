@@ -137,15 +137,22 @@ def end(code: int, message: str) -> Optional[dict]:
     return entry
 
 
-def read_history(limit: int = 200) -> list[dict]:
-    """Latest operations, most recent first."""
+def read_history(limit: int = 200, with_log_only: bool = False) -> list[dict]:
+    """Latest operations, most recent first.
+
+    With ``with_log_only``, operations whose log file was deleted are left out
+    (history.jsonl itself is not changed).
+    """
     f = history_file()
     if not f.exists():
         return []
     out = []
     for line in f.read_text(encoding="utf-8").splitlines():
         try:
-            out.append(json.loads(line))
+            entry = json.loads(line)
         except ValueError:
             continue
+        if with_log_only and not (entry.get("log") and Path(entry["log"]).is_file()):
+            continue
+        out.append(entry)
     return out[::-1][:limit]

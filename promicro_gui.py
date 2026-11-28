@@ -430,7 +430,7 @@ class ProMicroApp:
         self.l_bk.configure(text=txt)
 
     def reload_history(self) -> None:
-        self.history = oplog.read_history()
+        self.history = oplog.read_history(with_log_only=True)   # deleted logs disappear
         self.tv_hist.delete(*self.tv_hist.get_children())
         for i, h in enumerate(self.history):
             self.tv_hist.insert("", "end", iid=str(i), values=(
