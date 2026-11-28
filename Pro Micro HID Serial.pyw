@@ -63,6 +63,7 @@ def _verify(out_path: str) -> int:
     import subprocess
 
     import fwflash
+    import oplog
     import promicro_gui
     lines = [f"frozen={getattr(sys, 'frozen', False)} res={fwflash.RES}"]
     ok = True
@@ -80,8 +81,7 @@ def _verify(out_path: str) -> int:
     ok &= inside and "version" in ver.lower()
     lines.append(f"avrdude embutido={inside}: {ver.strip()}")
     steps = []
-    fwflash.step = steps.append
-    fwflash.say = lambda m="": None
+    oplog.set_handlers(step=steps.append, say=lambda m="": None)
     for hx, exp in ((promicro_gui.HID_HEX, "hid"), (promicro_gui.CDC_HEX, "cdc")):
         rc = fwflash.flash(hx, dry_run=True, expect=exp)
         ok &= rc == 0

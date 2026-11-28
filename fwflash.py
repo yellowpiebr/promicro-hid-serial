@@ -1,394 +1,60 @@
-"""Pro Micro HID Serial - núcleo comum de gravação do Pro Micro (ATmega32U4).
+"""Pro Micro HID Serial - coordenação da gravação do Pro Micro (ATmega32U4).
 
-Só biblioteca padrão do Python + DLLs do Windows (setupapi, hid, kernel32) e o
-avrdude do pacote "Arduino AVR Boards". Sem pyserial, sem hidapi.
+Fluxo de ``flash`` (cada etapa aparece na interface - ver oplog.STAGES):
+  1. valida o(s) arquivo(s) de firmware e identifica a placa (modo, frequência,
+     número de placas conectadas);
+  2. entra no bootloader Caterina (BOOT via HID, toque de 1200 bps ou reset manual)
+     e confirma a frequência pela identidade do bootloader;
+  3. BACKUP: lê a flash inteira para a pasta de backups e confere a cópia
+     (SHA-256, estrutura, metadados). Se falhar, NADA é gravado;
+  4. o bootloader devolve a placa ao programa antigo (intacto); entra de novo no
+     bootloader e confere que é o mesmo;
+  5. grava só a área do aplicativo (< 0x7000) e exige a verificação do avrdude;
+  6. espera a placa voltar e confirma o modo esperado.
 
-Fluxo de uma gravação (``flash``):
-  1. detecta o que a placa roda agora:
-       - firmware HIDBridge 2.x (USB HID, sem CDC)  -> comando BOOT pelo HID
-       - firmware com porta COM (CDC)               -> toque de 1200 bps
-       - nada reconhecido                           -> pede reset duplo (RST-GND)
-  2. espera a porta COM do bootloader Caterina (~8 s de janela);
-  3. confere a identidade do bootloader (Leonardo/SparkFun, 16 ou 8 MHz);
-  4. grava o novo firmware com o avrdude (protocolo avr109) e verifica;
-  5. espera a placa voltar e mostra o que ela é agora (HID ou COM).
+O bootloader e os fusíveis nunca são gravados.
 
-A área do bootloader (a partir de 0x7000) nunca é gravada: o arquivo é
-recortado antes, e o bootloader e os fusíveis ficam intactos.
+Este módulo continua exportando os nomes usados pela interface e pelo abridor
+(detect_board, flash, find_avrdude, app_region_hex, RES, NO_WINDOW...).
 """
 from __future__ import annotations
 
-import ctypes
-import glob
-import os
-import re
-import struct
-import subprocess
-import sys
-import tempfile
 import time
-from ctypes import wintypes as W
 from pathlib import Path
 from typing import Optional
 
+import backup
+import hidproto
+import oplog
+import programmer
+from hexfile import HexError, app_region_hex, read_hex, validate_firmware, write_hex  # noqa: F401
+from programmer import (BUNDLED_AVRDUDE, BUNDLED_AVRDUDE_CONF, RES, AvrdudeNotFound,  # noqa: F401
+                        CancelToken, find_avrdude)
+from usb_ids import BOOT_START, BOOTLOADERS, FIRMWARE_PIDS  # noqa: F401
+from usbdetect import (NO_WINDOW, active_ports, board_mhz, cdc_query, cdc_touch_1200,  # noqa: F401
+                       count_boards, detect_board, is_board_port, port_identity)
+
 BASE = Path(__file__).resolve().parent
-# Empacotado num .exe único (PyInstaller): firmwares e avrdude vêm de dentro dele.
-RES = Path(getattr(sys, "_MEIPASS", BASE))
 FIRMWARE_DIR = RES / "firmware"
-BUNDLED_AVRDUDE = RES / "avrdude" / "avrdude.exe"
-BUNDLED_AVRDUDE_CONF = RES / "avrdude" / "avrdude.conf"
 
-HID_VID, HID_PID = 0x1209, 0x0001      # firmware HIDBridge 2.x (UsbIdentity.h)
-HID_PIDS = {0x0001: 16, 0x0002: 8}     # PID -> frequência (versão 16 MHz / 8 MHz 3,3 V)
-BOOT_START = 0x7000                    # Caterina de 4 KB: 0x7000..0x7FFF
-CDC_VIDS = {0x1209, 0x2341, 0x2A03, 0x1B4F, 0x239A}
+SUCCESS = {"hid": "Arduino no modo HID com sucesso!", "cdc": "Arduino no modo Serial com sucesso!"}
 
-# bootloaders Caterina conhecidos: (VID, PID) -> (descrição, MHz)
-BOOTLOADERS = {
-    (0x2341, 0x0036): ("Arduino Leonardo (Caterina)", 16),
-    (0x2A03, 0x0036): ("Arduino Leonardo (Caterina)", 16),
-    (0x2341, 0x0037): ("Arduino Micro (Caterina)", 16),
-    (0x1B4F, 0x9205): ("SparkFun Pro Micro 5V (Caterina)", 16),
-    (0x1B4F, 0x9203): ("SparkFun Pro Micro 3,3V (Caterina)", 8),
-}
+# Códigos de resultado (a interface tem um texto para cada um)
+OK, CANCELLED, BAD_FILE, NO_BOOTLOADER, BAD_MHZ, WRITE_FAILED = 0, 1, 2, 3, 4, 5
+WRONG_MODE, MANY_BOARDS, BACKUP_FAILED, TIMED_OUT, WRONG_CHIP = 6, 7, 8, 9, 10
+INCOMPATIBLE, DISCONNECTED, NO_AVRDUDE = 11, 12, 13
 
-# Frequência indicada pela identidade USB do firmware (sketch) em execução.
-# Os firmwares deste programa usam o PID 0x0001 a 16 MHz e 0x0002 a 8 MHz: se
-# funcionam no USB, o cristal da placa tem essa frequência.
-SKETCH_MHZ = {
-    (0x1209, 0x0001): 16,          # HIDBridge 1.1.0 (CDC) / 2.0 (HID), 16 MHz
-    (0x1209, 0x0002): 8,           # HIDBridge 1.0.1 (CDC) / 2.0 (HID), 8 MHz (3,3 V)
-    (0x2341, 0x8036): 16, (0x2A03, 0x8036): 16,   # Arduino Leonardo
-    (0x2341, 0x8037): 16, (0x2A03, 0x8037): 16,   # Arduino Micro
-    (0x1B4F, 0x9206): 16,          # SparkFun Pro Micro 5V
-    (0x1B4F, 0x9204): 8,           # SparkFun Pro Micro 3,3V
-}
-FIRMWARE_MHZ = 16                  # suposta se o estado HID vier sem identidade USB
+RECOVERY_HINT = ("Para recuperar a placa: marque 'Reset manual', clique em um dos modos e, "
+                 "quando pedido, encoste o RST no GND duas vezes. O bootloader nunca é apagado.")
 
 
+# compatibilidade: o nome antigo continua funcionando
 def say(msg: str = "") -> None:
-    """Mensagem técnica (linha de comando). A interface não a mostra."""
-    print(msg, flush=True)
+    oplog.say(msg)
 
 
 def step(msg: str) -> None:
-    """Passo em linguagem simples, mostrado pela interface. Na linha de comando: nada."""
-
-
-# =============================================================== portas COM
-def active_ports() -> set[str]:
-    """Portas COM presentes agora (HKLM\\HARDWARE\\DEVICEMAP\\SERIALCOMM)."""
-    import winreg
-    out: set[str] = set()
-    try:
-        k = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"HARDWARE\DEVICEMAP\SERIALCOMM")
-    except OSError:
-        return out
-    with k:
-        i = 0
-        while True:
-            try:
-                out.add(str(winreg.EnumValue(k, i)[1]))
-            except OSError:
-                break
-            i += 1
-    return out
-
-
-def port_identity(com: str) -> Optional[tuple[int, int]]:
-    """VID/PID USB da porta ``com`` (pelo registro Enum\\USB)."""
-    import winreg
-    root = r"SYSTEM\CurrentControlSet\Enum\USB"
-    try:
-        usb = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, root)
-    except OSError:
-        return None
-    with usb:
-        i = 0
-        while True:
-            try:
-                dev = winreg.EnumKey(usb, i)
-            except OSError:
-                return None
-            i += 1
-            m = re.match(r"VID_([0-9A-F]{4})&PID_([0-9A-F]{4})", dev, re.I)
-            if not m:
-                continue
-            try:
-                dk = winreg.OpenKey(usb, dev)
-            except OSError:
-                continue
-            with dk:
-                j = 0
-                while True:
-                    try:
-                        inst = winreg.EnumKey(dk, j)
-                    except OSError:
-                        break
-                    j += 1
-                    try:
-                        pk = winreg.OpenKey(dk, inst + r"\Device Parameters")
-                        with pk:
-                            name = winreg.QueryValueEx(pk, "PortName")[0]
-                    except OSError:
-                        continue
-                    if str(name).upper() == com.upper():
-                        return int(m.group(1), 16), int(m.group(2), 16)
-
-
-# Processos auxiliares (PowerShell, avrdude) sem abrir janela de console.
-NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) if sys.platform == "win32" else 0
-
-
-def _ps(script: str, timeout: float = 15) -> subprocess.CompletedProcess:
-    return subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden",
-                           "-Command", script],
-                          capture_output=True, text=True, timeout=timeout,
-                          creationflags=NO_WINDOW)
-
-
-def cdc_touch_1200(com: str) -> bool:
-    """Abre e fecha a porta a 1200 bps: o core Arduino reinicia no bootloader."""
-    r = _ps(f"$p = New-Object System.IO.Ports.SerialPort '{com}',1200; "
-            f"$p.Open(); Start-Sleep -Milliseconds 100; $p.Close()")
-    if r.returncode != 0:
-        say(f"   não foi possível abrir {com}: {r.stderr.strip().splitlines()[-1:]}")
-        say("   (feche qualquer programa que esteja usando a porta: app, Monitor Serial...)")
-        return False
-    return True
-
-
-def cdc_query(com: str, lines: list[str], wait_ms: int = 1500) -> list[str]:
-    """Abre a porta a 115200 com DTR, envia ``lines`` e devolve o que chegar."""
-    send = "; ".join(f"$p.WriteLine('{x}')" for x in lines)
-    r = _ps(f"$p = New-Object System.IO.Ports.SerialPort '{com}',115200; "
-            f"$p.DtrEnable = $true; $p.RtsEnable = $true; $p.ReadTimeout = 200; "
-            f"$p.NewLine = \"`n\"; $p.Open(); Start-Sleep -Milliseconds 400; {send}; "
-            f"$end = (Get-Date).AddMilliseconds({wait_ms}); "
-            f"while ((Get-Date) -lt $end) {{ try {{ $l = $p.ReadLine(); Write-Output $l.Trim() }} catch {{}} }}; "
-            f"$p.Close()")
-    return [x for x in r.stdout.splitlines() if x.strip()]
-
-
-def cdc_firmware_ports() -> list[tuple[str, int, int]]:
-    """Portas COM de firmware (não de bootloader) de placas conhecidas."""
-    out = []
-    for com in sorted(active_ports()):
-        ident = port_identity(com)
-        if ident and ident[0] in CDC_VIDS and ident not in BOOTLOADERS:
-            out.append((com, ident[0], ident[1]))
-    return out
-
-
-# =============================================================== HID (firmware 2.x)
-class _GUID(ctypes.Structure):
-    _fields_ = [("Data1", W.DWORD), ("Data2", W.WORD), ("Data3", W.WORD),
-                ("Data4", ctypes.c_ubyte * 8)]
-
-
-class _IFDATA(ctypes.Structure):
-    _fields_ = [("cbSize", W.DWORD), ("Guid", _GUID), ("Flags", W.DWORD),
-                ("Reserved", ctypes.c_size_t)]
-
-
-class _ATTR(ctypes.Structure):
-    _fields_ = [("Size", W.ULONG), ("VendorID", W.USHORT), ("ProductID", W.USHORT),
-                ("VersionNumber", W.USHORT)]
-
-
-class _CAPS(ctypes.Structure):
-    _fields_ = [("Usage", W.USHORT), ("UsagePage", W.USHORT), ("InLen", W.USHORT),
-                ("OutLen", W.USHORT), ("FeatLen", W.USHORT), ("Rest", W.USHORT * 27)]
-
-
-_api_cache = None
-
-
-def _api():
-    global _api_cache
-    if _api_cache:
-        return _api_cache
-    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    sa = ctypes.WinDLL("setupapi", use_last_error=True)
-    hid = ctypes.WinDLL("hid", use_last_error=True)
-    H, V = W.HANDLE, ctypes.c_void_p
-    k32.CreateFileW.argtypes = [W.LPCWSTR, W.DWORD, W.DWORD, V, W.DWORD, W.DWORD, H]
-    k32.CreateFileW.restype = H
-    k32.CloseHandle.argtypes = [H]
-    sa.SetupDiGetClassDevsW.argtypes = [ctypes.POINTER(_GUID), W.LPCWSTR, W.HWND, W.DWORD]
-    sa.SetupDiGetClassDevsW.restype = H
-    sa.SetupDiEnumDeviceInterfaces.argtypes = [H, V, ctypes.POINTER(_GUID), W.DWORD,
-                                               ctypes.POINTER(_IFDATA)]
-    sa.SetupDiGetDeviceInterfaceDetailW.argtypes = [H, ctypes.POINTER(_IFDATA), V, W.DWORD,
-                                                    ctypes.POINTER(W.DWORD), V]
-    sa.SetupDiDestroyDeviceInfoList.argtypes = [H]
-    hid.HidD_GetHidGuid.argtypes = [ctypes.POINTER(_GUID)]
-    hid.HidD_GetAttributes.argtypes = [H, ctypes.POINTER(_ATTR)]
-    hid.HidD_GetPreparsedData.argtypes = [H, ctypes.POINTER(V)]
-    hid.HidD_FreePreparsedData.argtypes = [V]
-    hid.HidP_GetCaps.argtypes = [V, ctypes.POINTER(_CAPS)]
-    hid.HidD_SetFeature.argtypes = [H, V, W.ULONG]
-    hid.HidD_GetFeature.argtypes = [H, V, W.ULONG]
-    _api_cache = (k32, sa, hid)
-    return _api_cache
-
-
-_INVALID = ctypes.c_void_p(-1).value
-
-
-def _hid_open(path: str, access: int):
-    k32, _, _ = _api()
-    h = k32.CreateFileW(path, access, 3, None, 3, 0, None)
-    return None if h in (None, 0, _INVALID) else h
-
-
-def hid_control_paths(vid: int = HID_VID, pid: int = HID_PID) -> list[str]:
-    """Caminhos da coleção vendor 0xFF00 do firmware HIDBridge 2.x."""
-    if sys.platform != "win32":
-        return []
-    k32, sa, hid = _api()
-    g = _GUID()
-    hid.HidD_GetHidGuid(ctypes.byref(g))
-    hdev = sa.SetupDiGetClassDevsW(ctypes.byref(g), None, None, 0x12)
-    out, i = [], 0
-    try:
-        while True:
-            d = _IFDATA()
-            d.cbSize = ctypes.sizeof(d)
-            if not sa.SetupDiEnumDeviceInterfaces(hdev, None, ctypes.byref(g), i, ctypes.byref(d)):
-                break
-            i += 1
-            need = W.DWORD()
-            sa.SetupDiGetDeviceInterfaceDetailW(hdev, ctypes.byref(d), None, 0, ctypes.byref(need), None)
-            if not need.value:
-                continue
-            buf = ctypes.create_string_buffer(need.value)
-            ctypes.cast(buf, ctypes.POINTER(W.DWORD))[0] = 8 if ctypes.sizeof(ctypes.c_void_p) == 8 else 6
-            if not sa.SetupDiGetDeviceInterfaceDetailW(hdev, ctypes.byref(d), buf, need, None, None):
-                continue
-            path = ctypes.wstring_at(ctypes.addressof(buf) + 4)
-            if f"vid_{vid:04x}&pid_{pid:04x}" not in path.lower():
-                continue
-            h = _hid_open(path, 0)
-            if h is None:
-                continue
-            try:
-                pp = ctypes.c_void_p()
-                if not hid.HidD_GetPreparsedData(h, ctypes.byref(pp)):
-                    continue
-                c = _CAPS()
-                hid.HidP_GetCaps(pp, ctypes.byref(c))
-                hid.HidD_FreePreparsedData(pp)
-                if c.UsagePage == 0xFF00 and c.Usage == 0x01:
-                    out.append(path)
-            finally:
-                k32.CloseHandle(h)
-    finally:
-        sa.SetupDiDestroyDeviceInfoList(hdev)
-    return out
-
-
-def _crc8(data: bytes) -> int:
-    crc = 0
-    for b in data:
-        crc ^= b
-        for _ in range(8):
-            crc = ((crc << 1) ^ 0x07) & 0xFF if crc & 0x80 else (crc << 1) & 0xFF
-    return crc
-
-
-def hid_command(path: str, cmd: int, data: bytes = b"", timeout: float = 2.0) -> Optional[str]:
-    """Envia um comando do protocolo HIDBridge v2 e devolve o texto do OK."""
-    k32, _, hid = _api()
-    h = _hid_open(path, 0xC0000000)
-    if h is None:
-        return None
-    try:
-        seq = int.from_bytes(os.urandom(2), "little") or 1
-        r = bytearray(64)
-        r[0:8] = bytes([1, 2, cmd, 0]) + struct.pack("<H", seq) + bytes([0, len(data)])
-        r[8:8 + len(data)] = data
-        r[63] = _crc8(bytes(r[1:63]))
-        if not hid.HidD_SetFeature(h, ctypes.create_string_buffer(bytes(r), 64), 64):
-            return None
-        end = time.monotonic() + timeout
-        while time.monotonic() < end:
-            b = ctypes.create_string_buffer(64)
-            b[0] = 1
-            if not hid.HidD_GetFeature(h, b, 64):
-                return None
-            raw = b.raw
-            if _crc8(raw[1:63]) == raw[63] and struct.unpack_from("<H", raw, 4)[0] == seq:
-                st = raw[6]
-                if st == 0x03:
-                    return raw[8:8 + min(raw[7], 55)].decode("ascii", "replace")
-                if st >= 0x10:
-                    return None
-            time.sleep(0.002)
-        return None
-    finally:
-        k32.CloseHandle(h)
-
-
-# =============================================================== estado da placa
-def _detect_raw(query: bool = True) -> dict:
-    """O que a placa roda agora: {'kind': 'hid'|'cdc'|'bootloader'|None, ...}.
-
-    Args:
-        query: se False, não envia nada à placa por CDC (não abre a porta COM);
-            serve para consultas periódicas sem atrapalhar outro programa.
-    """
-    for pid in HID_PIDS:
-        for path in hid_control_paths(HID_VID, pid):
-            ver = hid_command(path, 0x04) if query else "HIDBridge 2.x"
-            if ver:
-                return {"kind": "hid", "path": path, "version": ver, "vidpid": (HID_VID, pid),
-                        "label": f"{ver} (USB HID, sem porta COM)"}
-    for com in sorted(active_ports()):
-        ident = port_identity(com)
-        if ident in BOOTLOADERS:
-            return {"kind": "bootloader", "port": com, "vidpid": ident,
-                    "label": f"bootloader {BOOTLOADERS[ident][0]} em {com}"}
-    ports = cdc_firmware_ports()
-    if ports:
-        com, vid, pid = ports[0]
-        info = [x for x in cdc_query(com, ["0 INFO"]) if x.startswith("OK 0")] if query else []
-        name = info[0][5:] if info else "firmware com CDC"
-        return {"kind": "cdc", "port": com, "vidpid": (vid, pid), "version": name,
-                "label": f"{name} (porta {com}, USB {vid:04X}:{pid:04X})"}
-    return {"kind": None, "label": "nenhuma placa reconhecida"}
-
-
-def board_mhz(state: dict) -> Optional[int]:
-    """Frequência da placa (16/8) deduzida do que ela mostra no USB; None = desconhecida."""
-    kind = state.get("kind")
-    if kind == "hid":
-        return HID_PIDS.get((state.get("vidpid") or (0, HID_PID))[1], FIRMWARE_MHZ)
-    if kind == "bootloader":
-        return BOOTLOADERS.get(state.get("vidpid"), (None, None))[1]
-    if kind == "cdc":
-        return SKETCH_MHZ.get(state.get("vidpid"))
-    return None
-
-
-def _is_board_port(ident) -> bool:
-    """Porta COM de bootloader conhecido ou de placa com VID de Arduino/compatível."""
-    return ident in BOOTLOADERS or bool(ident and ident[0] in CDC_VIDS)
-
-
-def count_boards() -> int:
-    """Quantas placas compatíveis estão conectadas (modo HID, Serial ou bootloader)."""
-    n = sum(len(hid_control_paths(HID_VID, pid)) for pid in HID_PIDS)
-    return n + sum(1 for com in active_ports() if _is_board_port(port_identity(com)))
-
-
-def detect_board(query: bool = True) -> dict:
-    """Como ``_detect_raw`` e também ``state['mhz']`` (16, 8 ou None) e
-    ``state['count']`` (número de placas compatíveis conectadas)."""
-    st = _detect_raw(query)
-    st["mhz"] = board_mhz(st)
-    st["count"] = count_boards()
-    return st
+    oplog.step(msg)
 
 
 def mhz_block_message(mhz: int) -> str:
@@ -397,104 +63,48 @@ def mhz_block_message(mhz: int) -> str:
             "alterado.")
 
 
-# =============================================================== Intel HEX
-def read_hex(path: Path) -> dict[int, int]:
-    mem: dict[int, int] = {}
-    base = 0
-    for n, line in enumerate(path.read_text().splitlines(), 1):
-        line = line.strip()
-        if not line:
-            continue
-        if not line.startswith(":"):
-            raise ValueError(f"{path.name}:{n}: linha HEX inválida")
-        b = bytes.fromhex(line[1:])
-        if (sum(b) & 0xFF) != 0:
-            raise ValueError(f"{path.name}:{n}: checksum HEX inválido")
-        ln, addr, typ = b[0], (b[1] << 8) | b[2], b[3]
-        data = b[4:4 + ln]
-        if typ == 0x00:
-            for i, v in enumerate(data):
-                mem[base + addr + i] = v
-        elif typ == 0x01:
-            break
-        elif typ == 0x02:
-            base = ((data[0] << 8) | data[1]) << 4
-        elif typ == 0x04:
-            base = ((data[0] << 8) | data[1]) << 16
-    return mem
+def _mhz_step(mhz: int) -> None:
+    oplog.step("Placa de 3,3 V (8 MHz) identificada: será gravada a versão de 8 MHz." if mhz == 8
+               else "Placa de 5 V (16 MHz) identificada.")
 
 
-def write_hex(mem: dict[int, int], path: Path) -> None:
-    lines = []
-    addrs = sorted(mem)
-    i = 0
-    while i < len(addrs):
-        start = addrs[i]
-        chunk = [mem[start]]
-        while (i + len(chunk) < len(addrs) and len(chunk) < 16
-               and addrs[i + len(chunk)] == start + len(chunk)
-               and (start + len(chunk)) % 16 != 0):
-            chunk.append(mem[addrs[i + len(chunk)]])
-        rec = bytes([len(chunk), (start >> 8) & 0xFF, start & 0xFF, 0]) + bytes(chunk)
-        lines.append(":" + (rec + bytes([(-sum(rec)) & 0xFF])).hex().upper())
-        i += len(chunk)
-    lines.append(":00000001FF")
-    path.write_text("\n".join(lines) + "\n")
+def _cancelled(cancel: Optional[CancelToken]) -> bool:
+    return cancel is not None and cancel.cancelled
 
 
-def app_region_hex(src: Path, boot_start: int = BOOT_START) -> tuple[Path, int]:
-    """Cópia temporária só com a área do aplicativo (< ``boot_start``)."""
-    mem = read_hex(src)
-    app = {a: v for a, v in mem.items() if a < boot_start}
-    if not app:
-        raise ValueError(f"{src.name} não tem dados na área do aplicativo")
-    used = max(a for a, v in app.items() if v != 0xFF) + 1 if any(v != 0xFF for v in app.values()) else 0
-    tmp = Path(tempfile.gettempdir()) / f"promicro_{os.getpid()}_{src.stem}.hex"
-    write_hex(app, tmp)
-    return tmp, used
-
-
-# =============================================================== avrdude
-def find_avrdude() -> tuple[str, str]:
-    if BUNDLED_AVRDUDE.exists() and BUNDLED_AVRDUDE_CONF.exists():
-        return str(BUNDLED_AVRDUDE), str(BUNDLED_AVRDUDE_CONF)
-    base = Path(os.environ.get("LOCALAPPDATA", "")) / "Arduino15" / "packages" / "arduino" / "tools" / "avrdude"
-    for exe in sorted(glob.glob(str(base / "*" / "bin" / "avrdude.exe")), reverse=True):
-        conf = Path(exe).parents[1] / "etc" / "avrdude.conf"
-        if conf.exists():
-            return exe, str(conf)
-    raise SystemExit("avrdude não encontrado. Instale 'Arduino AVR Boards' no Arduino IDE "
-                     "(Ferramentas > Placa > Gerenciador de placas).")
-
-
-# =============================================================== gravação
+# =============================================================== bootloader
 def enter_bootloader(state: dict, method: str = "auto") -> bool:
     """Coloca a placa no bootloader. Retorna False se foi pedido o reset manual."""
-    if state["kind"] == "bootloader":
+    if state.get("kind") == "bootloader":
         return True
-    if method in ("auto", "hid") and state["kind"] == "hid":
-        say("-> comando BOOT pelo USB HID")
-        if hid_command(state["path"], 0x7E, b"BOOT") is not None:
+    if method in ("auto", "hid") and state.get("kind") == "hid":
+        oplog.say("-> comando BOOT pelo USB HID")
+        if hidproto.try_command(state["path"], hidproto.CMD_BOOT, data=b"BOOT") is not None:
             return True
-        say("   o firmware não aceitou o BOOT")
-    if method in ("auto", "cdc") and state["kind"] == "cdc":
-        say(f"-> toque de 1200 bps em {state['port']}")
-        if cdc_touch_1200(state["port"]):
+        oplog.say("   o firmware não aceitou o BOOT")
+    if method in ("auto", "cdc") and state.get("kind") == "cdc":
+        oplog.say(f"-> toque de 1200 bps em {state['port']}")
+        ok, err = cdc_touch_1200(state["port"])
+        if ok:
             return True
-    say("\n>>> Dê DOIS toques rápidos de RST no GND do Pro Micro AGORA "
-        "(Leonardo/Micro: aperte reset duas vezes).")
-    step("Encoste o pino RST no GND duas vezes, rapidamente.")
+        oplog.say(f"   não foi possível abrir {state['port']}: {err}")
+        oplog.step(f"A porta {state['port']} está em uso por outro programa (feche o Monitor "
+                   "Serial ou outro aplicativo) ou a placa não respondeu.")
+    oplog.say(">>> Dê DOIS toques rápidos de RST no GND do Pro Micro AGORA "
+              "(Leonardo/Micro: aperte reset duas vezes).")
+    oplog.step("Encoste o pino RST no GND duas vezes, rapidamente.")
     return False
 
 
-def wait_bootloader(before: set[str], timeout: float = 15) -> Optional[str]:
+def wait_bootloader(before: set[str], timeout: float = 15,
+                    cancel: Optional[CancelToken] = None) -> Optional[str]:
+    """Porta do bootloader. Portas novas de identidade desconhecida são ignoradas."""
     end = time.monotonic() + timeout
     while time.monotonic() < end:
-        # Porta nova só conta se for de bootloader conhecido ou de uma placa com VID
-        # de Arduino/compatível. Identidade desconhecida (registro ainda não
-        # atualizado, adaptador serial, Bluetooth...) não conta: espera e tenta de novo.
+        if _cancelled(cancel):
+            return None
         for com in sorted(active_ports() - before):
-            if _is_board_port(port_identity(com)):
+            if is_board_port(port_identity(com)):
                 return com
         for com in sorted(active_ports()):
             if port_identity(com) in BOOTLOADERS:
@@ -503,10 +113,13 @@ def wait_bootloader(before: set[str], timeout: float = 15) -> Optional[str]:
     return None
 
 
-def wait_board(timeout: float = 15) -> dict:
+def wait_board(timeout: float = 15, cancel: Optional[CancelToken] = None) -> dict:
+    """Espera a placa voltar em modo HID ou Serial (fora do bootloader)."""
     end = time.monotonic() + timeout
     st = {"kind": None, "label": "nenhuma placa reconhecida"}
     while time.monotonic() < end:
+        if _cancelled(cancel):
+            return st
         time.sleep(0.7)
         if any(port_identity(c) in BOOTLOADERS for c in active_ports()):
             continue
@@ -516,128 +129,251 @@ def wait_board(timeout: float = 15) -> dict:
     return st
 
 
-def _mhz_step(mhz: int) -> None:
-    step("Placa de 3,3 V (8 MHz) identificada: será gravada a versão de 8 MHz." if mhz == 8
-         else "Placa de 5 V (16 MHz) identificada.")
+def _to_bootloader(state: dict, method: str, cancel: Optional[CancelToken]):
+    """Entra no bootloader: (porta, identidade, código). Código != 0 = falhou."""
+    before = active_ports()
+    manual = not enter_bootloader(state, method)
+    oplog.say("   aguardando o bootloader...")
+    port = wait_bootloader(before, 30 if manual else 15, cancel)
+    if port is None:
+        if _cancelled(cancel):
+            oplog.step("Operação cancelada. Nada foi gravado.")
+            return None, None, CANCELLED
+        oplog.say("O bootloader não apareceu.")
+        oplog.step("O Arduino não entrou no modo de gravação. Tente de novo marcando "
+                   "'Reset manual'.")
+        return None, None, NO_BOOTLOADER
+    return port, port_identity(port), OK
 
 
-SUCCESS = {"hid": "Arduino no modo HID com sucesso!", "cdc": "Arduino no modo Serial com sucesso!"}
+# =============================================================== gravação
+def flash(hexfile, *, method: str = "auto", dry_run: bool = False, expect: Optional[str] = None,
+          mhz: int = 16, backup_first: bool = True, cancel: Optional[CancelToken] = None,
+          timeout: Optional[float] = None, restore_check=None, from_backup: bool = False,
+          **_ignored) -> int:
+    """Grava um firmware com backup obrigatório antes. Retorna um código (OK = 0).
 
-
-def flash(hexfile, *, method: str = "auto", dry_run: bool = False,
-          expect: Optional[str] = None, mhz: int = 16) -> int:
-    """Grava um firmware. Retorna 0 se tudo deu certo.
-
-    ``hexfile`` pode ser um arquivo (de ``mhz`` MHz) ou um dicionário
-    ``{16: arquivo, 8: arquivo}``: a versão é escolhida pela frequência da placa,
-    identificada antes (pela identidade USB) e confirmada pelo bootloader. Se a
-    frequência não tiver versão, ou não puder ser confirmada, nada é gravado.
-
-    Códigos: 2 arquivo ausente, 3 bootloader não apareceu, 4 frequência sem
-    versão/não confirmada, 5 falha na gravação, 6 placa voltou em outro modo,
-    7 mais de uma placa conectada.
+    Args:
+        hexfile: arquivo (de ``mhz`` MHz) ou ``{16: arquivo, 8: arquivo}``; a versão é
+            escolhida pela frequência da placa (identidade USB, confirmada pelo bootloader).
+        method: "auto" (BOOT/1200 bps) ou "manual" (reset duplo).
+        dry_run: só identifica e mostra o que faria (não precisa do avrdude).
+        expect: modo esperado depois ("hid", "cdc" ou None).
+        backup_first: salvar e conferir a flash atual antes (padrão: sim).
+        cancel: CancelToken; respeitado até o início da escrita.
+        timeout: segundos máximos para cada execução do avrdude.
+        restore_check: função(estado) -> (erros, avisos), usada na restauração.
     """
+    timeout = timeout or programmer.DEFAULT_TIMEOUT
     files = ({int(k): Path(v) for k, v in hexfile.items()} if isinstance(hexfile, dict)
              else {mhz: Path(hexfile)})
+
+    # ---- 1. arquivos e placa
+    oplog.stage("detect", "run")
     for p in files.values():
         if not p.exists():
-            say(f"Arquivo não encontrado: {p}")
-            step("Arquivo do programa não encontrado.")
-            return 2
-
-    step("Procurando o Arduino...")
-    say("== Placa agora ==")
+            oplog.step(f"Arquivo do programa não encontrado: {p.name}")
+            oplog.stage("detect", "fail")
+            return BAD_FILE
+        rep = validate_firmware(p, allow_boot_region=from_backup)
+        if not rep.ok:
+            oplog.step(f"O arquivo {p.name} não é um firmware válido: {rep.errors[0]}")
+            oplog.stage("detect", "fail")
+            return BAD_FILE
+        for w in rep.warnings:
+            oplog.say(f"aviso ({p.name}): {w}")
+    oplog.step("Procurando o Arduino...")
     state = detect_board()
-    say(f"   {state['label']}  [frequência: {state.get('mhz') or 'desconhecida'}, "
-        f"placas: {state.get('count', 0)}]")
+    oplog.say(f"   {state['label']}  [frequência: {state.get('mhz') or 'desconhecida'}, "
+              f"placas: {state.get('count', 0)}]")
     if state.get("count", 0) > 1:
-        say(f"!!! {state['count']} placas conectadas: não dá para saber qual gravar.")
-        step("Há mais de um Arduino conectado. Deixe conectado só o que vai ser gravado "
-             "e tente de novo.")
-        return 7
-    step("Arduino encontrado." if state["kind"] else
-         "Arduino não reconhecido. Será preciso fazer o reset manual.")
-    # Frequência ANTES de mexer na placa (nem reinicia no bootloader).
+        oplog.step("Há mais de um Arduino conectado. Deixe conectado só o que vai ser gravado "
+                   "e tente de novo.")
+        oplog.stage("detect", "fail")
+        return MANY_BOARDS
+    oplog.step("Arduino encontrado." if state["kind"] else
+               "Arduino não reconhecido. Será preciso fazer o reset manual.")
     sel = state.get("mhz")
     if sel is not None:
         if sel not in files:
-            say(f"!!! Placa de {sel} MHz e não há versão de {sel} MHz: gravação proibida.")
-            step(mhz_block_message(sel))
-            return 4
+            oplog.step(mhz_block_message(sel))
+            oplog.stage("detect", "fail")
+            return BAD_MHZ
         _mhz_step(sel)
-    names = ", ".join(f"{k} MHz: {v.name}" for k, v in sorted(files.items()))
-    say(f"== Vai gravar ==\n   {files[sel].name if sel else names}  (área do bootloader preservada)")
+    if restore_check is not None:
+        errors, warnings = restore_check(state)
+        for w in warnings:
+            oplog.step(f"Atenção: {w}.")
+        if errors:
+            oplog.step("Restauração recusada: " + "; ".join(errors) + ". Nada foi alterado.")
+            oplog.stage("detect", "fail")
+            return INCOMPATIBLE
+    oplog.stage("detect", "ok")
     if dry_run:
         how = {"hid": "comando BOOT pelo HID", "cdc": f"toque de 1200 bps em {state.get('port')}",
                "bootloader": "já está no bootloader"}.get(state["kind"], "reset duplo manual")
-        say(f"== Simulação ==\n   entraria no bootloader por: {how}\n   nada foi alterado.")
+        oplog.say(f"== Simulação ==\n   entraria no bootloader por: {how}\n   nada foi alterado.")
         if sel is None:
-            step("A frequência da placa será confirmada durante a gravação.")
-        step("Simulação concluída. Nada foi alterado.")
-        return 0
-    avrdude, conf = find_avrdude()          # só é preciso para gravar de verdade
+            oplog.step("A frequência da placa será confirmada durante a gravação.")
+        for key, _ in oplog.STAGES[1:]:
+            oplog.stage(key, "skip")
+        oplog.step("Simulação concluída. Nada foi alterado.")
+        return OK
+    try:
+        avrdude, conf = find_avrdude()
+    except AvrdudeNotFound as exc:
+        oplog.say(str(exc))
+        oplog.step("A ferramenta de gravação (avrdude) não foi encontrada. Use o .exe ou "
+                   "instale o Arduino IDE com 'Arduino AVR Boards'.")
+        return NO_AVRDUDE
+    if _cancelled(cancel):
+        oplog.step("Operação cancelada. Nada foi gravado.")
+        return CANCELLED
 
-    before = active_ports()
-    step("Preparando o Arduino para a gravação...")
-    enter_bootloader(state, method)
-    say("   aguardando o bootloader (até 15 s)...")
-    port = wait_bootloader(before)
-    if not port:
-        say("O bootloader não apareceu. Rode de novo e faça o reset duplo quando pedido.")
-        step("O Arduino não respondeu. Tente de novo marcando 'Reset manual'.")
-        return 3
-    ident = port_identity(port)
+    # ---- 2. bootloader e frequência
+    oplog.stage("boot1", "run")
+    oplog.step("Preparando o Arduino para a gravação...")
+    port, ident, rc = _to_bootloader(state, method, cancel)
+    if rc:
+        oplog.stage("boot1", "fail")
+        return rc
     desc, bl_mhz = BOOTLOADERS.get(ident, ("bootloader desconhecido", None))
-    say(f"   bootloader: {desc} em {port}" + (f" (USB {ident[0]:04X}:{ident[1]:04X})" if ident else ""))
+    oplog.say(f"   bootloader: {desc} em {port}" + (f" (USB {ident[0]:04X}:{ident[1]:04X})" if ident else ""))
     if bl_mhz is None and sel is None:
-        say("!!! Bootloader desconhecido e placa não identificada: frequência não confirmada. "
-            "Gravação CANCELADA. A placa volta sozinha em ~8 s.")
-        step("Não foi possível confirmar a frequência desta placa (16 ou 8 MHz). Gravação "
-             "proibida por segurança: nada foi alterado.")
-        return 4
+        oplog.step("Não foi possível confirmar a frequência desta placa (16 ou 8 MHz). Gravação "
+                   "proibida por segurança: nada foi alterado.")
+        oplog.stage("boot1", "fail")
+        return BAD_MHZ
     final = bl_mhz if bl_mhz is not None else sel      # o bootloader é a palavra final
     if final not in files:
-        say(f"!!! O bootloader indica {final} MHz e não há versão de {final} MHz. Gravação "
-            "CANCELADA (frequência errada deixa o USB sem funcionar). A placa volta sozinha em ~8 s.")
-        step(mhz_block_message(final))
-        return 4
+        oplog.step(mhz_block_message(final))
+        oplog.stage("boot1", "fail")
+        return BAD_MHZ
     if final != sel:
         _mhz_step(final)
     hexsel = files[final]
-    trimmed, used = app_region_hex(hexsel)
-    say(f"   versão escolhida: {hexsel.name} ({used} bytes de programa, {final} MHz)")
-    step("Arduino pronto para a gravação.")
+    oplog.annotate(firmware=hexsel.name, mhz=final)
+    oplog.stage("boot1", "ok")
+    base_cmd = [avrdude, f"-C{conf}", "-patmega32u4", "-cavr109", "-b57600", "-D"]
+    blinfo = {"vidpid": f"{ident[0]:04X}:{ident[1]:04X}" if ident else "", "desc": desc, "port": port}
 
-    say("== Gravação (avrdude) ==")
-    step("Gravando o novo programa...")
-    cmd = [avrdude, f"-C{conf}", "-patmega32u4", "-cavr109", f"-P{port}", "-b57600", "-D",
-           f"-Uflash:w:{trimmed}:i"]
-    r = subprocess.run(cmd, capture_output=True, text=True, creationflags=NO_WINDOW)
-    for line in (r.stdout + r.stderr).splitlines():
-        if re.search(r"verified|error|Error|mismatch|can't|cannot", line):
-            say("   " + line.strip())
+    # ---- 3. backup obrigatório
+    if backup_first:
+        oplog.stage("backup", "run")
+        oplog.step("Salvando uma cópia do programa atual...")
+        bk = backup.new_backup_path(state)
+        res = programmer.run(base_cmd + [f"-P{port}", f"-Uflash:r:{bk}:i"], timeout=timeout,
+                             cancel=cancel, cancellable=True)
+        diag = programmer.diagnose(res, "A cópia de segurança")
+        if diag is None and not bk.exists():
+            diag = (BACKUP_FAILED, "O avrdude terminou, mas a cópia não foi criada.")
+        if diag:
+            oplog.step(diag[1])
+            oplog.step("Nada foi gravado: o programa atual continua na placa.")
+            oplog.stage("backup", "fail")
+            for p in (bk, bk.with_suffix(".json")):
+                if p.exists() and diag[0] != OK:
+                    p.unlink()          # cópia incompleta não é guardada como backup
+            return diag[0] if diag[0] in (CANCELLED, WRONG_CHIP) else BACKUP_FAILED
+        oplog.stage("backup", "ok")
+        oplog.stage("check", "run")
+        try:
+            backup.write_metadata(bk, state, blinfo, final)
+            chk = backup.verify_backup(bk)
+        except (HexError, OSError) as exc:
+            chk = backup.BackupCheck(bk, False, [str(exc)])
+        if not chk.ok:
+            oplog.step("A cópia de segurança não passou na conferência (" + "; ".join(chk.problems)
+                       + "). Nada foi gravado.")
+            oplog.stage("check", "fail")
+            return BACKUP_FAILED
+        oplog.annotate(backup=str(bk))
+        oplog.step(f"Cópia do programa atual salva e conferida ({bk.name}).")
+        oplog.stage("check", "ok")
+
+        # ---- 4. bootloader de novo (a leitura devolve a placa ao programa antigo)
+        if _cancelled(cancel):
+            oplog.step("Operação cancelada depois da cópia. Nada foi gravado.")
+            return CANCELLED
+        oplog.stage("boot2", "run")
+        oplog.step("Reiniciando o Arduino no modo de gravação...")
+        if state["kind"] in ("hid", "cdc"):
+            st2 = wait_board(15, cancel)
+        else:
+            time.sleep(2)
+            st2 = detect_board()
+        port, ident2, rc = _to_bootloader(st2, method, cancel)
+        if rc:
+            oplog.stage("boot2", "fail")
+            return rc
+        if ident2 != ident:
+            oplog.step("O modo de gravação apareceu com outra identidade USB (outra placa?). "
+                       "Nada foi gravado.")
+            oplog.stage("boot2", "fail")
+            return INCOMPATIBLE
+        oplog.stage("boot2", "ok")
+    else:
+        for key in ("backup", "check", "boot2"):
+            oplog.stage(key, "skip")
+
+    # ---- 5. escrita (não cancelável) e verificação
+    oplog.stage("write", "run")
+    try:
+        trimmed, used = app_region_hex(hexsel)
+    except HexError as exc:
+        oplog.step(f"O arquivo não pôde ser preparado: {exc}. Nada foi gravado.")
+        oplog.stage("write", "fail")
+        return BAD_FILE
+    oplog.say(f"   versão escolhida: {hexsel.name} ({used} bytes de programa, {final} MHz)")
+    oplog.step("Gravando o novo programa... não desconecte a placa.")
+    res = programmer.run(base_cmd + [f"-P{port}", f"-Uflash:w:{trimmed}:i"], timeout=timeout,
+                         cancel=cancel, cancellable=False)
     try:
         trimmed.unlink()
     except OSError:
         pass
-    if r.returncode != 0:
-        say("!!! avrdude falhou. Se a placa ficou sem responder: reset duplo e rode de novo.")
-        step("Não foi possível gravar. Tente de novo; se o Arduino não responder, "
-             "marque 'Reset manual'.")
-        return 5
-    step("Gravação concluída e conferida.")
+    diag = programmer.diagnose(res, "A gravação")
+    if diag is None and res.verified_bytes is None:
+        diag = (WRITE_FAILED, "O avrdude não confirmou a verificação da gravação.")
+    if diag:
+        oplog.step(diag[1])
+        oplog.step(RECOVERY_HINT + (" A cópia do programa anterior está salva e pode ser restaurada "
+                                    "na aba Backups." if backup_first else ""))
+        oplog.stage("write", "fail")
+        return diag[0]
+    oplog.step(f"Gravação concluída e conferida ({res.verified_bytes} bytes verificados).")
+    oplog.stage("write", "ok")
 
-    step("Reiniciando o Arduino...")
-    say("== Aguardando a placa voltar ==")
+    # ---- 6. confirmação do modo
+    oplog.stage("confirm", "run")
+    oplog.step("Reiniciando o Arduino...")
     st = wait_board()
-    say(f"   agora: {st['label']}")
+    oplog.say(f"   agora: {st['label']}")
     if st["kind"] == "cdc":
         for line in cdc_query(st["port"], ["0 INFO", "0 STAT"]):
-            say(f"   {st['port']} <- {line}")
+            oplog.say(f"   {st['port']} <- {line}")
     if expect and st["kind"] != expect:
-        say(f"!!! Esperado firmware '{expect}', mas a placa voltou como: {st['label']}")
-        step("O Arduino voltou de um jeito diferente do esperado.")
-        return 6
-    step(SUCCESS.get(st["kind"], "Arduino pronto."))
-    say("\nPronto.")
-    return 0
+        oplog.step("A gravação foi verificada, mas o Arduino voltou de um jeito diferente do "
+                   "esperado. " + RECOVERY_HINT)
+        oplog.stage("confirm", "fail")
+        return WRONG_MODE
+    oplog.stage("confirm", "ok")
+    oplog.step(SUCCESS.get(st["kind"], "Arduino pronto."))
+    return OK
+
+
+def restore(backup_path: Path, *, method: str = "auto", dry_run: bool = False,
+            cancel: Optional[CancelToken] = None, timeout: Optional[float] = None) -> int:
+    """Restaura um backup (com um backup novo do estado atual antes).
+
+    Confere a integridade e a compatibilidade (frequência, placa) antes de gravar;
+    a área do bootloader contida no backup é ignorada.
+    """
+    chk = backup.verify_backup(Path(backup_path))
+    if not chk.ok or not chk.restorable:
+        oplog.step("Este backup não pode ser restaurado: " + "; ".join(chk.problems or ["inválido"]) + ".")
+        return INCOMPATIBLE
+    kind = chk.meta.get("board", {}).get("kind")
+    return flash({chk.meta["mhz"]: Path(backup_path)}, method=method, dry_run=dry_run,
+                 expect=kind if kind in ("hid", "cdc") else None, cancel=cancel, timeout=timeout,
+                 restore_check=lambda st: backup.check_restore(chk, st), from_backup=True)
