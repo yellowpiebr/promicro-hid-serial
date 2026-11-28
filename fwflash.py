@@ -10,8 +10,7 @@ Fluxo de uma gravação (``flash``):
        - nada reconhecido                           -> pede reset duplo (RST-GND)
   2. espera a porta COM do bootloader Caterina (~8 s de janela);
   3. confere a identidade do bootloader (Leonardo/SparkFun, 16 ou 8 MHz);
-  4. numa ÚNICA sessão do avrdude: lê a flash atual para backups/ e grava o
-     novo firmware (se a leitura falhar, nada é gravado), com verificação;
+  4. grava o novo firmware com o avrdude (protocolo avr109) e verifica;
   5. espera a placa voltar e mostra o que ela é agora (HID ou COM).
 
 A área do bootloader (a partir de 0x7000) nunca é gravada: o arquivo é
@@ -37,7 +36,6 @@ BASE = Path(__file__).resolve().parent
 # Empacotado num .exe único (PyInstaller): firmwares e avrdude vêm de dentro dele.
 RES = Path(getattr(sys, "_MEIPASS", BASE))
 FIRMWARE_DIR = RES / "firmware"
-BACKUP_DIR = BASE / "backups"
 BUNDLED_AVRDUDE = RES / "avrdude" / "avrdude.exe"
 BUNDLED_AVRDUDE_CONF = RES / "avrdude" / "avrdude.conf"
 
@@ -56,8 +54,8 @@ BOOTLOADERS = {
 }
 
 # Frequência indicada pela identidade USB do firmware (sketch) em execução.
-# Os firmwares deste programa (1209:0001) são de 16 MHz: se funcionam no USB,
-# o cristal é de 16 MHz.
+# Os firmwares deste programa usam o PID 0x0001 a 16 MHz e 0x0002 a 8 MHz: se
+# funcionam no USB, o cristal da placa tem essa frequência.
 SKETCH_MHZ = {
     (0x1209, 0x0001): 16,          # HIDBridge 1.1.0 (CDC) / 2.0 (HID), 16 MHz
     (0x1209, 0x0002): 8,           # HIDBridge 1.0.1 (CDC) / 2.0 (HID), 8 MHz (3,3 V)
@@ -66,7 +64,7 @@ SKETCH_MHZ = {
     (0x1B4F, 0x9206): 16,          # SparkFun Pro Micro 5V
     (0x1B4F, 0x9204): 8,           # SparkFun Pro Micro 3,3V
 }
-FIRMWARE_MHZ = 16                  # frequência dos firmwares embutidos
+FIRMWARE_MHZ = 16                  # suposta se o estado HID vier sem identidade USB
 
 
 def say(msg: str = "") -> None:
@@ -374,10 +372,23 @@ def board_mhz(state: dict) -> Optional[int]:
     return None
 
 
+def _is_board_port(ident) -> bool:
+    """Porta COM de bootloader conhecido ou de placa com VID de Arduino/compatível."""
+    return ident in BOOTLOADERS or bool(ident and ident[0] in CDC_VIDS)
+
+
+def count_boards() -> int:
+    """Quantas placas compatíveis estão conectadas (modo HID, Serial ou bootloader)."""
+    n = sum(len(hid_control_paths(HID_VID, pid)) for pid in HID_PIDS)
+    return n + sum(1 for com in active_ports() if _is_board_port(port_identity(com)))
+
+
 def detect_board(query: bool = True) -> dict:
-    """Como ``_detect_raw`` e também ``state['mhz']`` (16, 8 ou None)."""
+    """Como ``_detect_raw`` e também ``state['mhz']`` (16, 8 ou None) e
+    ``state['count']`` (número de placas compatíveis conectadas)."""
     st = _detect_raw(query)
     st["mhz"] = board_mhz(st)
+    st["count"] = count_boards()
     return st
 
 
@@ -385,10 +396,6 @@ def mhz_block_message(mhz: int) -> str:
     return (f"Esta placa é de {mhz} MHz e não há versão do programa para essa frequência; "
             "gravar outra deixaria o USB da placa sem funcionar. Gravação proibida: nada foi "
             "alterado.")
-
-
-def safe_name(text: str) -> str:
-    return re.sub(r"[^A-Za-z0-9.\-]+", "_", text).strip("_")[:40] or "desconhecido"
 
 
 # =============================================================== Intel HEX
@@ -484,8 +491,11 @@ def enter_bootloader(state: dict, method: str = "auto") -> bool:
 def wait_bootloader(before: set[str], timeout: float = 15) -> Optional[str]:
     end = time.monotonic() + timeout
     while time.monotonic() < end:
+        # Porta nova só conta se for de bootloader conhecido ou de uma placa com VID
+        # de Arduino/compatível. Identidade desconhecida (registro ainda não
+        # atualizado, adaptador serial, Bluetooth...) não conta: espera e tenta de novo.
         for com in sorted(active_ports() - before):
-            if port_identity(com) in BOOTLOADERS or port_identity(com) is None:
+            if _is_board_port(port_identity(com)):
                 return com
         for com in sorted(active_ports()):
             if port_identity(com) in BOOTLOADERS:
@@ -512,14 +522,21 @@ def _mhz_step(mhz: int) -> None:
          else "Placa de 5 V (16 MHz) identificada.")
 
 
-def flash(hexfile, *, yes: bool = False, method: str = "auto", dry_run: bool = False,
-          expect: Optional[str] = None, mhz: int = 16, backup: bool = True) -> int:
-    """Grava um firmware (com ``backup``, salva antes a flash atual). 0 = tudo certo.
+SUCCESS = {"hid": "Arduino no modo HID com sucesso!", "cdc": "Arduino no modo Serial com sucesso!"}
+
+
+def flash(hexfile, *, method: str = "auto", dry_run: bool = False,
+          expect: Optional[str] = None, mhz: int = 16) -> int:
+    """Grava um firmware. Retorna 0 se tudo deu certo.
 
     ``hexfile`` pode ser um arquivo (de ``mhz`` MHz) ou um dicionário
     ``{16: arquivo, 8: arquivo}``: a versão é escolhida pela frequência da placa,
     identificada antes (pela identidade USB) e confirmada pelo bootloader. Se a
     frequência não tiver versão, ou não puder ser confirmada, nada é gravado.
+
+    Códigos: 2 arquivo ausente, 3 bootloader não apareceu, 4 frequência sem
+    versão/não confirmada, 5 falha na gravação, 6 placa voltou em outro modo,
+    7 mais de uma placa conectada.
     """
     files = ({int(k): Path(v) for k, v in hexfile.items()} if isinstance(hexfile, dict)
              else {mhz: Path(hexfile)})
@@ -528,14 +545,17 @@ def flash(hexfile, *, yes: bool = False, method: str = "auto", dry_run: bool = F
             say(f"Arquivo não encontrado: {p}")
             step("Arquivo do programa não encontrado.")
             return 2
-    if backup:
-        BACKUP_DIR.mkdir(exist_ok=True)
-    avrdude, conf = find_avrdude()
 
     step("Procurando o Arduino...")
     say("== Placa agora ==")
     state = detect_board()
-    say(f"   {state['label']}  [frequência: {state.get('mhz') or 'desconhecida'}]")
+    say(f"   {state['label']}  [frequência: {state.get('mhz') or 'desconhecida'}, "
+        f"placas: {state.get('count', 0)}]")
+    if state.get("count", 0) > 1:
+        say(f"!!! {state['count']} placas conectadas: não dá para saber qual gravar.")
+        step("Há mais de um Arduino conectado. Deixe conectado só o que vai ser gravado "
+             "e tente de novo.")
+        return 7
     step("Arduino encontrado." if state["kind"] else
          "Arduino não reconhecido. Será preciso fazer o reset manual.")
     # Frequência ANTES de mexer na placa (nem reinicia no bootloader).
@@ -556,11 +576,7 @@ def flash(hexfile, *, yes: bool = False, method: str = "auto", dry_run: bool = F
             step("A frequência da placa será confirmada durante a gravação.")
         step("Simulação concluída. Nada foi alterado.")
         return 0
-    if not yes:
-        r = input("\nFazer backup do firmware atual e gravar? [s/N] ").strip().lower()
-        if r not in ("s", "sim", "y", "yes"):
-            say("Cancelado.")
-            return 1
+    avrdude, conf = find_avrdude()          # só é preciso para gravar de verdade
 
     before = active_ports()
     step("Preparando o Arduino para a gravação...")
@@ -593,38 +609,20 @@ def flash(hexfile, *, yes: bool = False, method: str = "auto", dry_run: bool = F
     say(f"   versão escolhida: {hexsel.name} ({used} bytes de programa, {final} MHz)")
     step("Arduino pronto para a gravação.")
 
-    stamp = _dt.datetime.now().strftime("%Y%m%d-%H%M%S")
-    cmd = [avrdude, f"-C{conf}", "-patmega32u4", "-cavr109", f"-P{port}", "-b57600", "-D"]
-    if backup:
-        bk = BACKUP_DIR / f"{stamp}_{safe_name(state.get('version') or state['kind'] or 'desconhecido')}.hex"
-        say(f"== Backup + gravação (avrdude, uma sessão) ==\n   backup -> backups\\{bk.name}")
-        step("Salvando uma cópia do programa atual...")
-        cmd.append(f"-Uflash:r:{bk}:i")
-    else:
-        bk = None
-        say("== Gravação (avrdude) ==")
+    say("== Gravação (avrdude) ==")
     step("Gravando o novo programa...")
-    cmd.append(f"-Uflash:w:{trimmed}:i")
+    cmd = [avrdude, f"-C{conf}", "-patmega32u4", "-cavr109", f"-P{port}", "-b57600", "-D",
+           f"-Uflash:w:{trimmed}:i"]
     r = subprocess.run(cmd, capture_output=True, text=True, creationflags=NO_WINDOW)
-    log = (r.stdout + r.stderr).splitlines()
-    for line in log:
-        if re.search(r"verified|error|Error|mismatch|Writing \d+ bytes to output|can't|cannot", line):
+    for line in (r.stdout + r.stderr).splitlines():
+        if re.search(r"verified|error|Error|mismatch|can't|cannot", line):
             say("   " + line.strip())
     try:
         trimmed.unlink()
     except OSError:
         pass
-    if bk is not None and bk.exists():
-        (bk.with_suffix(".txt")).write_text(
-            f"Backup da flash inteira (32 KB, inclui o bootloader em 0x7000-0x7FFF)\n"
-            f"data: {stamp}\nfirmware detectado antes: {state['label']}\n"
-            f"bootloader: {desc} ({port})\ngravado em seguida: {hexsel.name}\n"
-            f"restaurar: restaurar_firmware.py --hex \"backups\\{bk.name}\"\n", encoding="utf-8")
     if r.returncode != 0:
-        say("!!! avrdude falhou." + ("" if bk is None else
-                                    " O backup foi salvo." if bk.exists() else
-                                    " Nada foi gravado (a leitura de backup falhou primeiro)."))
-        say("    Se a placa ficou sem responder: reset duplo e rode de novo.")
+        say("!!! avrdude falhou. Se a placa ficou sem responder: reset duplo e rode de novo.")
         step("Não foi possível gravar. Tente de novo; se o Arduino não responder, "
              "marque 'Reset manual'.")
         return 5
@@ -641,7 +639,6 @@ def flash(hexfile, *, yes: bool = False, method: str = "auto", dry_run: bool = F
         say(f"!!! Esperado firmware '{expect}', mas a placa voltou como: {st['label']}")
         step("O Arduino voltou de um jeito diferente do esperado.")
         return 6
-    step({"hid": "Arduino no modo HID com sucesso!",
-          "cdc": "Arduino no modo Serial com sucesso!"}.get(st["kind"], "Arduino pronto."))
+    step(SUCCESS.get(st["kind"], "Arduino pronto."))
     say("\nPronto.")
     return 0

@@ -14,7 +14,6 @@ import queue
 import sys
 import threading
 import tkinter as tk
-from pathlib import Path
 from tkinter import messagebox, ttk
 from tkinter.scrolledtext import ScrolledText
 
@@ -46,6 +45,8 @@ RESULT_TEXT = {
     5: "Não foi possível gravar. Tente de novo; se o Arduino não responder, marque "
        "'Reset manual'.",
     6: "O Arduino voltou de um jeito diferente do esperado.",
+    7: "Há mais de um Arduino conectado. Deixe conectado só o que vai ser gravado "
+       "e tente de novo.",
 }
 
 
@@ -195,6 +196,8 @@ class ProMicroApp:
             detail += f"  ·  USB {vp[0]:04X}:{vp[1]:04X}"
         if st.get("kind"):
             detail += f"  ·  placa de {MHZ_TEXT.get(st.get('mhz'), 'frequência ainda não identificada')}"
+        if st.get("count", 0) > 1:
+            detail += f"  ·  ⚠ {st['count']} placas conectadas"
         self.l_detail.configure(text=detail)
 
     def _detect(self, query: bool) -> None:
@@ -234,6 +237,10 @@ class ProMicroApp:
             self.banner.pack_forget()
 
     def _run(self, hexfiles: dict, expect, title: str) -> None:
+        # uma consulta à placa ainda em andamento não pode correr junto com a gravação
+        if self._refreshing:
+            self.root.after(150, lambda: self._run(hexfiles, expect, title))
+            return
         sim = self.v_sim.get()
         if not sim:
             mhz = self.state.get("mhz")
@@ -259,8 +266,7 @@ class ProMicroApp:
 
         def job():
             try:
-                rc = fwflash.flash(hexfiles, yes=True, dry_run=sim, expect=expect,
-                                   method=method, backup=False)
+                rc = fwflash.flash(hexfiles, dry_run=sim, expect=expect, method=method)
             except SystemExit:           # avrdude não encontrado
                 fwflash.step("A ferramenta de gravação não foi encontrada. Instale o "
                              "Arduino IDE com 'Arduino AVR Boards'.")

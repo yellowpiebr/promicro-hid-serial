@@ -89,7 +89,8 @@ py "Pro Micro HID Serial.pyw"
 
 Ou dê dois cliques em **`Pro Micro HID Serial.pyw`**: a janela abre sem console.
 
-1. Conecte a placa. O quadro **Placa agora** mostra o modo atual e a frequência.
+1. Conecte **só a placa que vai ser gravada**. O quadro **Placa agora** mostra o modo
+   atual e a frequência.
 2. Clique em **Ativar modo HID** ou **Ativar modo Serial** e confirme.
 3. Acompanhe as etapas no registro. No fim, a placa volta no modo escolhido.
 
@@ -142,7 +143,12 @@ py promicro_gui.py --autoteste
     confirmada.
 - **Bootloader e fusíveis nunca são alterados.** Mesmo depois de uma gravação ruim, a
   placa sempre pode ser recuperada com o reset duplo.
-- **Sem dados pessoais:** o programa não acessa a internet nem guarda informações.
+- **Uma placa por vez:** com mais de uma placa compatível conectada, a gravação é
+  recusada, para não gravar a placa errada.
+- **Porta certa:** só uma porta de bootloader conhecido, ou de placa com VID de
+  Arduino/compatível, é usada na gravação. Outros dispositivos seriais são ignorados.
+- **Sem dados pessoais:** o programa não acessa a internet. Ele só cria um `erro.log` na
+  pasta do programa se ocorrer um erro inesperado.
 
 ## Estrutura do projeto
 
@@ -177,11 +183,8 @@ py -m PyInstaller --onefile --windowed --name "Pro Micro HID Serial" --paths . -
 O executável fica em `dist\`. Para conferir os recursos embutidos:
 
 ```powershell
-Start-Process ".\dist\Pro Micro HID Serial.exe" -ArgumentList "--verificar", "`"$PWD\verificacao.txt`"" -Wait; Get-Content .\verificacao.txt
+Start-Process ".\dist\Pro Micro HID Serial.exe" -ArgumentList "--verificar", "verificacao.txt" -Wait; Get-Content .\verificacao.txt
 ```
-
-Use o caminho completo do arquivo de saída: o programa trabalha a partir da própria
-pasta temporária enquanto está aberto.
 
 > O avrdude é distribuído sob a licença GPL. Ao distribuir o `.exe` com ele embutido,
 > mantenha a licença do avrdude junto.

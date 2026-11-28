@@ -1,22 +1,47 @@
 """Pro Micro HID Serial - abre a interface sem janela de console (duplo clique).
 
-Sem console não há onde mostrar erros: eles vão para "erro.log" nesta pasta e
-aparecem numa caixa de mensagem.
+Sem console não há onde mostrar erros: eles aparecem numa caixa de mensagem e são
+gravados em "erro.log" na pasta do programa (o arquivo só é criado se houver erro).
 """
 import os
 import sys
 import traceback
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+# Pasta do programa: a do .exe (empacotado) ou a deste arquivo. No .exe, HERE é a
+# pasta temporária interna, que é apagada ao fechar.
+APP_DIR = (os.path.dirname(os.path.abspath(sys.executable)) if getattr(sys, "frozen", False)
+           else HERE)
+LOG = os.path.join(APP_DIR, "erro.log")
+
+_VERIFY_OUT = None
+if "--verificar" in sys.argv:
+    _i = sys.argv.index("--verificar")
+    _name = sys.argv[_i + 1] if _i + 1 < len(sys.argv) else "verificacao.txt"
+    _VERIFY_OUT = os.path.abspath(_name)      # resolvido antes de mudar de pasta
+
 os.chdir(HERE)
 sys.path.insert(0, HERE)
-LOG = os.path.join(HERE, "erro.log")
+
+
+class _LazyLog:
+    """stderr que só cria o erro.log quando algo é realmente escrito."""
+
+    def write(self, s):
+        if s:
+            with open(LOG, "a", encoding="utf-8") as fh:
+                fh.write(s)
+        return len(s)
+
+    def flush(self):
+        pass
+
 
 # pythonw não tem stdout/stderr: qualquer print falharia
 if sys.stdout is None:
     sys.stdout = open(os.devnull, "w", encoding="utf-8")
 if sys.stderr is None:
-    sys.stderr = open(LOG, "a", encoding="utf-8")
+    sys.stderr = _LazyLog()
 
 
 def _fatal(exc_type, exc, tb):
@@ -58,7 +83,7 @@ def _verify(out_path: str) -> int:
     fwflash.step = steps.append
     fwflash.say = lambda m="": None
     for hx, exp in ((promicro_gui.HID_HEX, "hid"), (promicro_gui.CDC_HEX, "cdc")):
-        rc = fwflash.flash(hx, yes=True, dry_run=True, expect=exp, backup=False)
+        rc = fwflash.flash(hx, dry_run=True, expect=exp)
         ok &= rc == 0
         lines.append(f"simulação {exp}: rc={rc} | " + " / ".join(steps))
         steps.clear()
@@ -68,8 +93,8 @@ def _verify(out_path: str) -> int:
     return 0 if ok else 1
 
 
-if "--verificar" in sys.argv:
-    sys.exit(_verify(sys.argv[sys.argv.index("--verificar") + 1]))
+if _VERIFY_OUT:
+    sys.exit(_verify(_VERIFY_OUT))
 
 try:
     import tkinter as tk
