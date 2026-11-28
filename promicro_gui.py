@@ -36,6 +36,7 @@ CDC_HEX = {16: fwflash.FIRMWARE_DIR / "HIDBridge-1.2.0-cdc-16MHz.hex",
            8: fwflash.FIRMWARE_DIR / "HIDBridge-1.2.0-cdc-8MHz.hex"}
 REFRESH_MS = 3000
 APP = "Pro Micro HID Serial"
+WIDTH = 760
 
 KIND_STYLE = {   # kind -> (mode text key, color)
     "hid": ("mode_hid", "#2e7d32"),
@@ -74,7 +75,7 @@ class ProMicroApp:
                            stage=lambda k, s: self.q.put(("stage", k, s)))
 
         root.title(APP)
-        root.geometry("760x600")
+        root.geometry(f"{WIDTH}x500")
         root.resizable(False, False)
         style = ttk.Style(root)
         if "vista" in style.theme_names():
@@ -86,6 +87,7 @@ class ProMicroApp:
         self.v_manual = tk.BooleanVar(value=False)
         self.v_sim = tk.BooleanVar(value=False)
         self._build_ui()
+        self._fit_height()
 
         root.protocol("WM_DELETE_WINDOW", self.on_close)
         self.root.after(100, self._pump)
@@ -114,6 +116,11 @@ class ProMicroApp:
         self._build_history_tab()
         self._build_log_tab()
 
+    def _fit_height(self) -> None:
+        """Window height = what the content needs (taller only while the reset banner shows)."""
+        self.root.update_idletasks()
+        self.root.geometry(f"{WIDTH}x{self.main.winfo_reqheight()}")
+
     def _change_language(self) -> None:
         code = next(k for k, v in i18n.LANGUAGES.items() if v == self.v_lang.get())
         if code == i18n.get_language():
@@ -127,6 +134,7 @@ class ProMicroApp:
         tab = self.nb.index(self.nb.select())
         self.main.destroy()
         self._build_ui()
+        self._fit_height()
         self.nb.select(tab)
         self.log.configure(state="normal")
         self.log.insert("1.0", log_text)
@@ -192,8 +200,10 @@ class ProMicroApp:
             self.stage_lbl[key] = (lbl, title)
         self.bar = ttk.Progressbar(tab, mode="determinate", maximum=len(oplog.STAGE_KEYS), value=0)
         self.bar.pack(fill="x", pady=(8, 2))
-        self.l_last = ttk.Label(tab, text="", style="Sub.TLabel", wraplength=720)
-        self.l_last.pack(anchor="w")
+        # two lines reserved for the last message, so the window does not change size with it
+        self.l_last = tk.Label(tab, text="", fg="#555", wraplength=720, justify="left", anchor="nw",
+                               height=2)
+        self.l_last.pack(fill="x")
         if self.state.get("label"):
             self._show_state(self.state)
 
@@ -202,7 +212,7 @@ class ProMicroApp:
         self.nb.add(tab, text=t("tab_backups"))
         ttk.Label(tab, text=t("backups_info"), style="Sub.TLabel", wraplength=720).pack(anchor="w")
         cols = ("data", "firmware", "mhz", "tamanho", "situacao")
-        self.tv_bk = ttk.Treeview(tab, columns=cols, show="headings", height=12, selectmode="browse")
+        self.tv_bk = ttk.Treeview(tab, columns=cols, show="headings", height=8, selectmode="browse")
         for c, key, w in zip(cols, ("col_date", "col_saved_program", "col_mhz", "col_program", "col_status"),
                              (130, 260, 50, 80, 180)):
             self.tv_bk.heading(c, text=t(key))
@@ -223,7 +233,7 @@ class ProMicroApp:
         tab = ttk.Frame(self.nb, padding=10)
         self.nb.add(tab, text=t("tab_history"))
         cols = ("inicio", "operacao", "resultado", "duracao")
-        self.tv_hist = ttk.Treeview(tab, columns=cols, show="headings", height=14, selectmode="browse")
+        self.tv_hist = ttk.Treeview(tab, columns=cols, show="headings", height=10, selectmode="browse")
         for c, key, w in zip(cols, ("col_start", "col_operation", "col_result", "col_duration"),
                              (140, 170, 330, 70)):
             self.tv_hist.heading(c, text=t(key))
@@ -258,6 +268,7 @@ class ProMicroApp:
             self.l_last.configure(text=line)
         if line == t("tap_rst_now"):
             self.banner.pack(fill="x", pady=(8, 0), before=self.stages_box)
+            self._fit_height()
 
     def clear_log(self) -> None:
         self.log.configure(state="normal")
@@ -294,6 +305,7 @@ class ProMicroApp:
         lbl.configure(text=f"{ICON[status]}  {title}", fg=ICON_COLOR[status])
         if key in ("boot1", "boot2") and status in ("ok", "fail"):
             self.banner.pack_forget()                       # the bootloader showed up (or not)
+            self._fit_height()
         if key == "write" and status == "run":
             self.b_cancel.configure(state="disabled")      # the write is never interrupted
         done = sum(1 for k, (l, _) in self.stage_lbl.items()
@@ -422,6 +434,7 @@ class ProMicroApp:
         self.cb_lang.configure(state="disabled" if busy else "readonly")
         if not busy:
             self.banner.pack_forget()
+            self._fit_height()
 
     def _start(self, title: str, work, confirm_text: str) -> None:
         # a board query still in progress must not run at the same time as the write
