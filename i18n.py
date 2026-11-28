@@ -250,9 +250,9 @@ MESSAGES: dict[str, dict[str, str]] = {
                        "en": "the backup was made on another board (serial number {saved}; this one is {current})"},
 
     # ------------------------------------------------------------ detection (usbdetect)
-    "if_keyboard": {"pt": "teclado HID", "en": "HID keyboard"},
-    "if_mouse": {"pt": "mouse HID", "en": "HID mouse"},
-    "if_control": {"pt": "canal de controle HID (0xFF00)", "en": "HID control channel (0xFF00)"},
+    "if_keyboard": {"pt": "teclado", "en": "keyboard"},
+    "if_mouse": {"pt": "mouse", "en": "mouse"},
+    "if_control": {"pt": "controle (0xFF00)", "en": "control (0xFF00)"},
     "label_hid": {"pt": "{version} (USB HID, sem porta COM)", "en": "{version} (USB HID, no COM port)"},
     "if_bootloader_port": {"pt": "porta {port} (bootloader)", "en": "port {port} (bootloader)"},
     "label_bootloader": {"pt": "bootloader {desc} em {port}", "en": "bootloader {desc} on {port}"},

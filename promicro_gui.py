@@ -152,6 +152,7 @@ class ProMicroApp:
         self.b_refresh.pack(side="right")
         grid = ttk.Frame(box)
         grid.pack(fill="x", pady=(8, 0))
+        grid.columnconfigure(1, weight=1)       # free space goes here: 2nd column sits on the right
         self.info = {}
         fields = ["firmware", "usb", "manufacturer", "product", "serial", "mhz", "interfaces",
                   "connection"]
@@ -159,8 +160,8 @@ class ProMicroApp:
             r, c = divmod(i, 2)
             ttk.Label(grid, text=t("f_" + key) + ":", style="Sub.TLabel").grid(
                 row=r, column=c * 2, sticky="w", padx=(0, 6))
-            lbl = ttk.Label(grid, text="—", wraplength=250)
-            lbl.grid(row=r, column=c * 2 + 1, sticky="w", padx=(0, 18))
+            lbl = ttk.Label(grid, text="—")    # one line per value
+            lbl.grid(row=r, column=c * 2 + 1, sticky="w", padx=(0, 12))
             self.info[key] = lbl
 
         acts = ttk.Frame(tab)
@@ -321,7 +322,8 @@ class ProMicroApp:
             "product": st.get("product") or "—",
             "serial": st.get("serial") or "—",
             "mhz": mhz_text(st.get("mhz")) or (t("not_identified") if kind else "—"),
-            "interfaces": ", ".join(st.get("interfaces") or []) or "—",
+            "interfaces": (("HID: " if kind == "hid" else "") + ", ".join(st.get("interfaces") or []))
+                          if st.get("interfaces") else "—",
             "connection": (t("connected_port", port=st["port"]) if st.get("port") else t("connected"))
                           if kind else t("no_compatible_board"),
         }
