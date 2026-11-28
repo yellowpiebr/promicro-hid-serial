@@ -80,8 +80,10 @@ def _verify(out_path: str) -> int:
             lines.append(f"firmware FAIL: {hx} ({exc})")
     exe, conf = fwflash.find_avrdude()
     inside = str(fwflash.RES) in exe
-    r = subprocess.run([exe, "-?"], capture_output=True, text=True, creationflags=fwflash.NO_WINDOW)
-    ver = next((x for x in (r.stdout + r.stderr).splitlines() if "version" in x.lower()), "?")
+    r = subprocess.run([exe, "-?"], capture_output=True, text=True, encoding="utf-8",
+                       errors="replace", creationflags=fwflash.NO_WINDOW)
+    ver = next((x for x in ((r.stdout or "") + (r.stderr or "")).splitlines()
+                if "version" in x.lower()), "?")
     ok &= inside and "version" in ver.lower()
     lines.append(f"bundled avrdude={inside}: {ver.strip()}")
     steps = []

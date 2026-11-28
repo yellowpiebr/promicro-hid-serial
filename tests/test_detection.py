@@ -1,4 +1,6 @@
 """Board and clock identification, HID protocol and avrdude diagnosis."""
+import sys
+import threading
 import unittest
 
 import fakeboard  # noqa: F401
@@ -28,6 +30,27 @@ class TestFrequency(unittest.TestCase):
         self.assertTrue(usbdetect.is_board_port((0x1B4F, 0x1234)))
         self.assertFalse(usbdetect.is_board_port((0x0403, 0x6001)))     # FTDI adapter
         self.assertFalse(usbdetect.is_board_port(None))                 # Bluetooth/not USB
+
+
+@unittest.skipUnless(sys.platform == "win32", "Windows only")
+class TestPowerShellOutput(unittest.TestCase):
+    """PowerShell output with accents (cp850 "ç" = 0x87) used to be lost entirely."""
+
+    def test_accents_are_kept(self):
+        errors = []
+        old = threading.excepthook
+        threading.excepthook = lambda a: errors.append(a.exc_value)
+        try:
+            r = usbdetect.ps("Write-Output 'ação ç ã'; Write-Error 'falha: exceção'")
+        finally:
+            threading.excepthook = old
+        self.assertEqual(errors, [])
+        self.assertIn("ação ç ã", r.stdout)
+        self.assertIn("exceção", r.stderr)
+
+    def test_always_strings(self):
+        r = usbdetect.ps("exit 3")
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (3, "", ""))
 
 
 class TestHidProtocol(unittest.TestCase):

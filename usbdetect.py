@@ -27,12 +27,23 @@ FIRMWARE_MHZ = 16          # assumed if the HID state comes without a USB identi
 
 
 # =============================================================== helper processes
+# PowerShell writes in the console code page (cp850 on a Portuguese Windows: "ç" is 0x87),
+# which Python would decode as UTF-8 and fail. The script asks for UTF-8 output instead,
+# and any byte that still cannot be decoded is replaced instead of losing the output.
+_PS_UTF8 = "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; $OutputEncoding = [System.Text.Encoding]::UTF8; "
+
+
 def ps(script: str, timeout: float = 15) -> subprocess.CompletedProcess:
-    """Runs a PowerShell command without a window; never raises."""
+    """Runs a PowerShell command without a window; never raises.
+
+    ``stdout`` and ``stderr`` are always strings (possibly empty), decoded as UTF-8.
+    """
     try:
-        return subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-WindowStyle",
-                               "Hidden", "-Command", script], capture_output=True, text=True,
-                              timeout=timeout, creationflags=NO_WINDOW)
+        r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-WindowStyle",
+                            "Hidden", "-Command", _PS_UTF8 + script], capture_output=True,
+                           text=True, encoding="utf-8", errors="replace",
+                           timeout=timeout, creationflags=NO_WINDOW)
+        return subprocess.CompletedProcess(r.args, r.returncode, r.stdout or "", r.stderr or "")
     except (OSError, subprocess.TimeoutExpired) as exc:
         return subprocess.CompletedProcess(["powershell"], 1, "", str(exc))
 
@@ -132,11 +143,13 @@ def cdc_firmware_ports() -> list[tuple[str, int, int]]:
 
 def cdc_touch_1200(com: str) -> tuple[bool, str]:
     """Opens and closes the port at 1200 baud: the Arduino core restarts into the bootloader."""
-    r = ps(f"$p = New-Object System.IO.Ports.SerialPort '{com}',1200; "
+    # 'Stop': a failed Open (port in use) ends the script with an error; without it
+    # PowerShell would carry on and exit with code 0, as if the touch had worked
+    r = ps(f"$ErrorActionPreference = 'Stop'; $p = New-Object System.IO.Ports.SerialPort '{com}',1200; "
            f"$p.Open(); Start-Sleep -Milliseconds 100; $p.Close()")
-    if r.returncode != 0:
-        err = (r.stderr.strip().splitlines() or [t("unknown_error")])[-1]
-        return False, err
+    if r.returncode != 0 or r.stderr.strip():
+        lines = [ln.strip() for ln in r.stderr.splitlines() if ln.strip()]
+        return False, lines[0] if lines else t("unknown_error")
     return True, ""
 
 
