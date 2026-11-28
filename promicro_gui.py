@@ -199,11 +199,11 @@ class ProMicroApp:
             lbl.grid(row=r, column=c, sticky="w", padx=(0, 30))
             self.stage_lbl[key] = (lbl, title)
         self.bar = ttk.Progressbar(tab, mode="determinate", maximum=len(oplog.STAGE_KEYS), value=0)
-        self.bar.pack(fill="x", pady=(8, 2))
-        # two lines reserved for the last message, so the window does not change size with it
+        self.bar.pack(fill="x", pady=(8, 0))
+        # last step message: shown only during an operation (two lines, so the window does
+        # not change size with each message); when idle the window ends at the progress bar
         self.l_last = tk.Label(tab, text="", fg="#555", wraplength=720, justify="left", anchor="nw",
                                height=2)
-        self.l_last.pack(fill="x")
         if self.state.get("label"):
             self._show_state(self.state)
 
@@ -432,9 +432,13 @@ class ProMicroApp:
             b.configure(state="disabled" if busy else "normal")
         self.b_cancel.configure(state="normal" if busy else "disabled")
         self.cb_lang.configure(state="disabled" if busy else "readonly")
-        if not busy:
+        if busy:
+            self.l_last.configure(text="")
+            self.l_last.pack(fill="x", pady=(2, 0))
+        else:
             self.banner.pack_forget()
-            self._fit_height()
+            self.l_last.pack_forget()
+        self._fit_height()
 
     def _start(self, title: str, work, confirm_text: str) -> None:
         # a board query still in progress must not run at the same time as the write
