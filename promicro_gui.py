@@ -69,6 +69,7 @@ class ProMicroApp:
         self.state: dict = {"kind": None, "label": ""}
         self._refreshing = False
         self._closing = False
+        self._status_is_hint = True      # status line shows guidance until an operation runs
         self.backups: list = []
         self.history: list = []
         # plain steps -> session log; technical details -> log file only
@@ -203,6 +204,8 @@ class ProMicroApp:
         # messages end in "…"; the full text is in the Log tab)
         self.l_last = tk.Label(self.stages_box, text="", fg="#555", anchor="w", font=("Segoe UI", 9))
         self.l_last.grid(row=3, column=0, columnspan=3, sticky="we", pady=(2, 0))
+        self._status_is_hint = True
+        self._show_hint()
         self.bar = ttk.Progressbar(tab, mode="determinate", maximum=len(oplog.STAGE_KEYS), value=0)
         self.bar.pack(fill="x", pady=(8, 0))
         if self.state.get("label"):
@@ -266,6 +269,7 @@ class ProMicroApp:
         self.log.configure(state="disabled")
         line = text.strip()
         if line and not line.startswith("—"):
+            self._status_is_hint = False
             self._set_status(line)
         if line == t("tap_rst_now"):
             self.banner.pack(fill="x", pady=(8, 0), before=self.stages_box)
@@ -324,9 +328,24 @@ class ProMicroApp:
         self.bar.configure(value=done)
 
     # ------------------------------------------------------------ board state
+    def _show_hint(self) -> None:
+        """Guidance on the status line while no operation has run (depends on the board)."""
+        if not self._status_is_hint or self.busy:
+            return
+        kind = self.state.get("kind")
+        if not self.state.get("label"):
+            self._set_status(t("searching"))
+        elif kind in ("hid", "cdc"):
+            self._set_status(t("idle_ready"))
+        elif kind == "bootloader":
+            self._set_status(t("idle_bootloader"))
+        else:
+            self._set_status(t("idle_connect"))
+
     def _show_state(self, st: dict) -> None:
         self.state = st
         self._refreshing = False
+        self._show_hint()
         kind = st.get("kind")
         mode_key, color = KIND_STYLE.get(kind, KIND_STYLE[None])
         mode = t(mode_key)
@@ -444,6 +463,7 @@ class ProMicroApp:
         self.b_cancel.configure(state="normal" if busy else "disabled")
         self.cb_lang.configure(state="disabled" if busy else "readonly")
         if busy:
+            self._status_is_hint = False
             self.l_last.configure(text="")
         else:
             self.banner.pack_forget()

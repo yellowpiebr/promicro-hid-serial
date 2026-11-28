@@ -396,6 +396,12 @@ MESSAGES: dict[str, dict[str, str]] = {
                          "meio da gravação.",
                    "en": "A write is in progress. Wait for it to finish so the board is not left "
                          "half-written."},
+    "idle_connect": {"pt": "Conecte o Arduino na USB para começar.",
+                     "en": "Connect the Arduino to USB to start."},
+    "idle_ready": {"pt": "Pronto. Clique em \"Ativar modo HID\" ou \"Ativar modo Serial\" para trocar o firmware.",
+                   "en": "Ready. Click \"Enable HID mode\" or \"Enable Serial mode\" to switch the firmware."},
+    "idle_bootloader": {"pt": "A placa está no modo de gravação: clique em um dos modos para gravar.",
+                        "en": "The board is in programming mode: click one of the modes to write."},
     "busy_language": {"pt": "Aguarde a operação terminar para trocar o idioma.",
                       "en": "Wait for the operation to finish to change the language."},
     "fatal_error": {"pt": "Erro inesperado (detalhes em erro.log):\n\n{err}",
