@@ -193,17 +193,18 @@ class ProMicroApp:
         self.stages_box.pack(fill="x", pady=(8, 0))
         self.stage_lbl = {}
         for i, (key, title) in enumerate(oplog.stages()):
-            r, c = divmod(i, 2)
+            r, c = divmod(i, 3)
             lbl = tk.Label(self.stages_box, text=f"{ICON['wait']}  {title}", anchor="w",
                            fg=ICON_COLOR["wait"], font=("Segoe UI", 9))
-            lbl.grid(row=r, column=c, sticky="w", padx=(0, 30))
+            lbl.grid(row=r, column=c, sticky="w", padx=(0, 12))
             self.stage_lbl[key] = (lbl, title)
+        # last step message: always visible inside the Stages box, in a fixed two-line area
+        # (the window never changes size because of it)
+        self.l_last = tk.Label(self.stages_box, text="", fg="#555", wraplength=690, justify="left",
+                               anchor="nw", height=2, font=("Segoe UI", 9))
+        self.l_last.grid(row=3, column=0, columnspan=3, sticky="we", pady=(4, 0))
         self.bar = ttk.Progressbar(tab, mode="determinate", maximum=len(oplog.STAGE_KEYS), value=0)
         self.bar.pack(fill="x", pady=(8, 0))
-        # last step message: shown only during an operation (two lines, so the window does
-        # not change size with each message); when idle the window ends at the progress bar
-        self.l_last = tk.Label(tab, text="", fg="#555", wraplength=720, justify="left", anchor="nw",
-                               height=2)
         if self.state.get("label"):
             self._show_state(self.state)
 
@@ -434,10 +435,8 @@ class ProMicroApp:
         self.cb_lang.configure(state="disabled" if busy else "readonly")
         if busy:
             self.l_last.configure(text="")
-            self.l_last.pack(fill="x", pady=(2, 0))
         else:
             self.banner.pack_forget()
-            self.l_last.pack_forget()
         self._fit_height()
 
     def _start(self, title: str, work, confirm_text: str) -> None:
