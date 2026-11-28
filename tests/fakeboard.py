@@ -16,8 +16,13 @@ sys.path.insert(0, str(ROOT))
 
 import fwflash  # noqa: E402
 import hexfile  # noqa: E402
+import i18n  # noqa: E402
 import oplog  # noqa: E402
 import programmer  # noqa: E402
+
+# The tests check messages in Portuguese, whatever the language of the PC running
+# them; tests/test_i18n.py covers English.
+i18n.set_language("pt")
 
 FW = ROOT / "firmware"
 HID16, HID8 = FW / "HIDBridge-2.0.0-hid-16MHz.hex", FW / "HIDBridge-2.0.0-hid-8MHz.hex"
@@ -106,6 +111,7 @@ def install(board: FakeBoard, test):
     saved_run = programmer.run
     steps = []
     oplog.set_handlers(step=steps.append, say=lambda m="": None)
+    i18n.set_language("pt")
 
     def enter_bootloader(state, method="auto"):
         board.boot_entries += 1

@@ -46,7 +46,7 @@ SKETCH_MHZ = {
 # SparkFun, Adafruit and this project's VID)
 COMPATIBLE_VIDS = {0x1209, 0x2341, 0x2A03, 0x1B4F, 0x239A}
 
-VENDOR_NAMES = {0x1209: "pid.codes (este projeto)", 0x2341: "Arduino", 0x2A03: "Arduino.org",
+VENDOR_NAMES = {0x1209: "pid.codes", 0x2341: "Arduino", 0x2A03: "Arduino.org",
                 0x1B4F: "SparkFun", 0x239A: "Adafruit"}
 
 # ---------------------------------------------------------------- ATmega32U4 / Caterina

@@ -20,9 +20,9 @@ The program identifies the board and its clock (16 MHz / 5 V or 8 MHz / 3.3 V),
 **backs up the current program**, puts the board into programming mode by itself and
 flashes the right firmware version. The board's bootloader is never modified.
 
-> The program's interface and the technical documents in `docs/` are in Portuguese.
-> Interface labels are shown below in Portuguese, with a translation. Code comments
-> are in English.
+> The program's interface is in **English or Brazilian Portuguese** (chosen in the
+> window). The technical documents in `docs/` are in Portuguese; code comments are in
+> English.
 
 ---
 
@@ -48,8 +48,9 @@ flashes the right firmware version. The board's bootloader is never modified.
 
 ## Features
 
-- **One-click mode switch:** *Ativar modo HID* (enable HID mode) and *Ativar modo
-  Serial* (enable Serial mode).
+- **One-click mode switch:** *Enable HID mode* and *Enable Serial mode*.
+- **Two languages:** English and Brazilian Portuguese, switched in the window without
+  restarting. On first run, the language follows Windows.
 - **Mandatory backup before every write**, with SHA-256 and metadata. If the backup
   fails, nothing is written.
 - **Restore** any backup, with integrity and board-compatibility checks.
@@ -114,11 +115,11 @@ Or double-click **`Pro Micro HID Serial.pyw`**: the window opens without a conso
 
 The window has four tabs.
 
-**Placa (Board)**
+**Board**
 
 1. Connect **only the board you are going to flash**. The tab shows the current mode,
    the USB identity and the clock.
-2. Click **Ativar modo HID** or **Ativar modo Serial** and confirm.
+2. Click **Enable HID mode** or **Enable Serial mode** and confirm.
 3. Follow the stages:
 
    | Stage | What happens |
@@ -133,16 +134,20 @@ The window has four tabs.
 
 | Option | What it does |
 |---|---|
-| **Cancelar** (Cancel) | stops the operation. Disabled during the write, so the board is never left half-written |
-| **Reset manual (RST no GND)** | for when the board does not respond to the automatic mode (firmware hung or unknown) |
-| **Só simular (não grava)** (simulate only) | shows what would be done, without changing the board |
+| **Cancel** | stops the operation. Disabled during the write, so the board is never left half-written |
+| **Manual reset (RST to GND)** | for when the board does not respond to the automatic mode (firmware hung or unknown) |
+| **Simulate only (no write)** | shows what would be done, without changing the board |
 
 **Backups:** lists the backups, with the check result of each one, and restores them.
 See [Backup and restore](#backup-and-restore).
 
-**Histórico (History):** every operation, with its result and technical log.
+**History:** every operation, with its result and technical log.
 
-**Registro (Log):** the messages of the current session.
+**Log:** the messages of the current session.
+
+**Language:** the box at the top right switches between *English* and *Português
+(Brasil)*. The choice is saved in `%LOCALAPPDATA%\ProMicroHIDSerial\settings.json`;
+the `PROMICRO_LANG` variable (`en` or `pt`) overrides it.
 
 To test detection without writing anything:
 
@@ -247,6 +252,7 @@ promicro-hid-serial/
 ├─ hexfile.py                 Intel HEX: strict reading, firmware validation
 ├─ usb_ids.py                 single table of VID/PID and ATmega32U4 parameters
 ├─ oplog.py                   stages, technical log per operation, history
+├─ i18n.py                    interface texts in English and Portuguese
 ├─ firmware/                  the 4 firmwares written (HID 2.0.0 and Serial 1.2.0, 16 and 8 MHz)
 │  ├─ src/                    firmware source code and board definition
 │  └─ legacy/                 old Serial 1.1.0 (binary only, not used)
@@ -345,11 +351,11 @@ new firmware through the **double reset**.
 **How to do it**
 
 1. Leave the board connected to the PC.
-2. In the program, check **Reset manual (RST no GND)**.
-3. Click **Ativar modo HID** or **Ativar modo Serial** and confirm. To go back to a
-   previous program, use **Restaurar** (Restore) in the **Backups** tab.
-4. When the yellow banner **"Dê DOIS toques rápidos de RST no GND"** ("tap RST to GND
-   twice, quickly") appears, touch the **RST** pin to the **GND** pin twice in a row,
+2. In the program, check **Manual reset (RST to GND)**.
+3. Click **Enable HID mode** or **Enable Serial mode** and confirm. To go back to a
+   previous program, use **Restore selected backup** in the **Backups** tab.
+4. When the yellow banner **"Tap RST to GND on the Pro Micro TWICE, quickly, NOW"**
+   appears, touch the **RST** pin to the **GND** pin twice in a row,
    within one second. Use a wire or tweezers.
    - On the Pro Micro, the pins are next to each other, labeled `RST` and `GND`.
    - On the Leonardo and the Micro, press the **RESET** button twice.
@@ -383,15 +389,15 @@ new firmware through the **double reset**.
 
 | Symptom | What to do |
 |---|---|
-| "Nenhuma placa reconhecida" (no board recognized) | try another cable (some only charge) or another USB port |
-| "Há mais de um Arduino conectado" (more than one Arduino connected) | disconnect the other compatible boards |
-| The board does not enter programming mode | check **Reset manual**, click the button and tap RST to GND twice when asked |
-| "avrdude não encontrado" (avrdude not found) | install the Arduino IDE and the *Arduino AVR Boards* package, or use the `.exe` |
-| "Gravação proibida: não foi possível confirmar..." (write blocked: could not confirm...) | the board or the bootloader is not recognized. The program does not write, so it cannot break USB |
+| "No board recognized" | try another cable (some only charge) or another USB port |
+| "More than one Arduino is connected" | disconnect the other compatible boards |
+| The board does not enter programming mode | check **Manual reset**, click the button and tap RST to GND twice when asked |
+| "The flashing tool (avrdude) was not found" | install the Arduino IDE and the *Arduino AVR Boards* package, or use the `.exe` |
+| "Write blocked: could not confirm..." | the board or the bootloader is not recognized. The program does not write, so it cannot break USB |
 | The write failed | the board does not lose its bootloader. See [Recovering the board](#recovering-the-board-double-reset) |
 | The board does not show up after the write | wait a few seconds; Windows may take a while to install the new device |
 
-The technical log of each operation is in the **Histórico** tab (*Ver log*, view log).
+The technical log of each operation is in the **History** tab (*View full log*).
 
 ## Known limitations
 

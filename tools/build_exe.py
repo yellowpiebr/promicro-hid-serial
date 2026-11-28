@@ -43,7 +43,7 @@ def main() -> int:
     if lic.exists():
         args += ["--add-data", f"{lic}{sep}avrdude"]
     for m in ("promicro_gui", "fwflash", "backup", "oplog", "programmer", "usbdetect", "winhid",
-              "hidproto", "hexfile", "usb_ids"):
+              "hidproto", "hexfile", "usb_ids", "i18n"):
         args += ["--hidden-import", m]
     args.append(str(ROOT / f"{NAME}.pyw"))
     r = subprocess.run(args)
@@ -61,7 +61,7 @@ def main() -> int:
     print(text)
     extras = sorted(p.name for p in iso.iterdir() if p.name not in (out.name, rep.name))
     shutil.rmtree(iso, ignore_errors=True)
-    ok = "RESULTADO: OK" in text and not extras
+    ok = "RESULT: OK" in text and not extras
     print(f"Executable: {out} ({out.stat().st_size / 2**20:.1f} MB)")
     print("Isolated test:", "OK" if ok else f"FAIL (extra files: {extras})")
     return 0 if ok else 1

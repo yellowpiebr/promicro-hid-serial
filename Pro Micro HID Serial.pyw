@@ -51,7 +51,9 @@ def _fatal(exc_type, exc, tb):
         fh.write(text + "\n")
     try:
         from tkinter import messagebox
-        messagebox.showerror("Pro Micro HID Serial", f"Erro inesperado (detalhes em erro.log):\n\n{exc}")
+
+        from i18n import t
+        messagebox.showerror("Pro Micro HID Serial", t("fatal_error", err=exc))
     except Exception:  # noqa: BLE001
         pass
 
@@ -60,10 +62,11 @@ sys.excepthook = _fatal
 
 
 def _verify(out_path: str) -> int:
-    """Self-check (for tests): bundled resources + simulation of both actions."""
+    """Self-check (for tests): bundled resources + simulation of both actions in both languages."""
     import subprocess
 
     import fwflash
+    import i18n
     import oplog
     import promicro_gui
     lines = [f"frozen={getattr(sys, 'frozen', False)} res={fwflash.RES}"]
@@ -74,21 +77,23 @@ def _verify(out_path: str) -> int:
             lines.append(f"firmware OK: {hx.name} ({used} bytes)")
         except Exception as exc:  # noqa: BLE001
             ok = False
-            lines.append(f"firmware FALHA: {hx} ({exc})")
+            lines.append(f"firmware FAIL: {hx} ({exc})")
     exe, conf = fwflash.find_avrdude()
     inside = str(fwflash.RES) in exe
     r = subprocess.run([exe, "-?"], capture_output=True, text=True, creationflags=fwflash.NO_WINDOW)
     ver = next((x for x in (r.stdout + r.stderr).splitlines() if "version" in x.lower()), "?")
     ok &= inside and "version" in ver.lower()
-    lines.append(f"avrdude embutido={inside}: {ver.strip()}")
+    lines.append(f"bundled avrdude={inside}: {ver.strip()}")
     steps = []
     oplog.set_handlers(step=steps.append, say=lambda m="": None)
-    for hx, exp in ((promicro_gui.HID_HEX, "hid"), (promicro_gui.CDC_HEX, "cdc")):
-        rc = fwflash.flash(hx, dry_run=True, expect=exp)
-        ok &= rc == 0
-        lines.append(f"simulação {exp}: rc={rc} | " + " / ".join(steps))
-        steps.clear()
-    lines.append("RESULTADO: " + ("OK" if ok else "FALHA"))
+    for lang in i18n.LANGUAGES:
+        i18n.set_language(lang)
+        for hx, exp in ((promicro_gui.HID_HEX, "hid"), (promicro_gui.CDC_HEX, "cdc")):
+            rc = fwflash.flash(hx, dry_run=True, expect=exp)
+            ok &= rc == 0 and i18n.t("sim_done") in steps
+            lines.append(f"simulation {exp} [{lang}]: rc={rc} | " + " / ".join(steps))
+            steps.clear()
+    lines.append("RESULT: " + ("OK" if ok else "FAIL"))
     with open(out_path, "w", encoding="utf-8") as fh:
         fh.write("\n".join(lines) + "\n")
     return 0 if ok else 1

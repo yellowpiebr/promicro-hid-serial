@@ -20,8 +20,9 @@ O programa identifica a placa e a frequência dela (16 MHz / 5 V ou 8 MHz / 3,3 
 **faz um backup do programa atual**, coloca a placa no modo de gravação sozinho e
 grava a versão certa do firmware. O bootloader da placa nunca é alterado.
 
-> A interface do programa e os documentos em `docs/` estão em português. Os
-> comentários do código estão em inglês.
+> A interface do programa está em **português (Brasil) ou inglês** (escolhido na
+> janela). Os documentos em `docs/` estão em português; os comentários do código estão
+> em inglês.
 
 ---
 
@@ -48,6 +49,8 @@ grava a versão certa do firmware. O bootloader da placa nunca é alterado.
 ## Recursos
 
 - **Troca de modo em um clique:** *Ativar modo HID* e *Ativar modo Serial*.
+- **Dois idiomas:** português (Brasil) e inglês, trocados na janela sem reiniciar. Na
+  primeira vez, o idioma segue o do Windows.
 - **Backup obrigatório antes de cada gravação**, com SHA-256 e metadados. Se o backup
   falhar, nada é gravado.
 - **Restauração** de qualquer backup, com verificação de integridade e de
@@ -141,6 +144,10 @@ Ver [Backup e restauração](#backup-e-restauração).
 **Histórico:** todas as operações, com o resultado e o log técnico de cada uma.
 
 **Registro:** as mensagens da sessão atual.
+
+**Idioma:** a caixa no canto superior direito troca entre *Português (Brasil)* e
+*English*. A escolha fica salva em `%LOCALAPPDATA%\ProMicroHIDSerial\settings.json`;
+a variável `PROMICRO_LANG` (`pt` ou `en`) tem prioridade sobre ela.
 
 Para testar a detecção sem gravar nada:
 
@@ -244,6 +251,7 @@ promicro-hid-serial/
 ├─ hexfile.py                 Intel HEX: leitura estrita, validação de firmware
 ├─ usb_ids.py                 tabela única de VID/PID e parâmetros do ATmega32U4
 ├─ oplog.py                   etapas, log técnico por operação, histórico
+├─ i18n.py                    textos da interface em português e inglês
 ├─ firmware/                  os 4 firmwares gravados (HID 2.0.0 e Serial 1.2.0, 16 e 8 MHz)
 │  ├─ src/                    código-fonte dos firmwares e definição de placa
 │  └─ legacy/                 Serial 1.1.0 antigo (só binário, não usado)

@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Optional
 
 import oplog
+from i18n import t
 from usb_ids import SIGNATURE
 from usbdetect import NO_WINDOW
 
@@ -73,8 +74,7 @@ def find_avrdude() -> tuple[str, str]:
         conf = Path(exe).parents[1] / "etc" / "avrdude.conf"
         if conf.exists():
             return exe, str(conf)
-    raise AvrdudeNotFound("avrdude não encontrado. Instale 'Arduino AVR Boards' no Arduino IDE "
-                          "(Ferramentas > Placa > Gerenciador de placas) ou use o .exe, que já o traz.")
+    raise AvrdudeNotFound(t("avrdude_not_found"))
 
 
 def run(args: list[str], *, timeout: float = DEFAULT_TIMEOUT, cancel: Optional[CancelToken] = None,
@@ -93,7 +93,7 @@ def run(args: list[str], *, timeout: float = DEFAULT_TIMEOUT, cancel: Optional[C
         p = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                              encoding="utf-8", errors="replace", creationflags=NO_WINDOW)
     except OSError as exc:
-        return AvrResult(None, f"não foi possível iniciar o avrdude: {exc}")
+        return AvrResult(None, t("avrdude_start_failed", err=exc))
     chunks: list[str] = []
     reader = threading.Thread(target=lambda: chunks.extend(p.stdout), daemon=True)
     reader.start()
@@ -127,19 +127,18 @@ def diagnose(res: AvrResult, action: str) -> Optional[tuple[int, str]]:
     """
     out = res.output.lower()
     if res.cancelled:
-        return 1, f"{action} cancelada pelo usuário. A placa volta ao programa anterior em ~8 s."
+        return 1, t("diag_cancelled", action=action)
     if res.timed_out:
-        return 9, (f"{action} demorou demais e foi interrompida. Desconecte e reconecte a placa "
-                   "e tente de novo.")
+        return 9, t("diag_timeout", action=action)
     sig = res.signature
     if sig and sig != SIGNATURE:
-        return 10, f"O chip respondeu com a assinatura {sig}: não é um ATmega32U4. Nada foi gravado."
+        return 10, t("diag_wrong_chip", sig=sig)
     if res.rc == 0:
         return None
     if re.search(r"can.t open|cannot open|could not open|no such file|access is denied|acesso negado", out):
-        return 12, "A porta da placa sumiu ou está em uso (placa desconectada ou bootloader encerrado)."
+        return 12, t("diag_port_gone")
     if re.search(r"not responding|butterfly_recv|ser_recv|timeout|programmer is not", out):
-        return 12, "O bootloader parou de responder (placa desconectada ou reiniciada)."
+        return 12, t("diag_not_responding")
     if re.search(r"verification (error|mismatch)|mismatch at|verify error|first mismatch", out):
-        return 5, "A verificação falhou: o conteúdo gravado não confere com o arquivo."
-    return 5, f"{action} falhou (avrdude terminou com código {res.rc})."
+        return 5, t("diag_verify_failed")
+    return 5, t("diag_failed", action=action, rc=res.rc)

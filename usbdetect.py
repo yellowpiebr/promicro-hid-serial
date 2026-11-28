@@ -18,6 +18,7 @@ from typing import Optional
 
 import hidproto
 import winhid
+from i18n import t
 from usb_ids import (BOOTLOADERS, COMPATIBLE_VIDS, FIRMWARE_PIDS, FIRMWARE_VID, SKETCH_MHZ,
                      VENDOR_USAGE, VENDOR_USAGE_PAGE)
 
@@ -134,7 +135,7 @@ def cdc_touch_1200(com: str) -> tuple[bool, str]:
     r = ps(f"$p = New-Object System.IO.Ports.SerialPort '{com}',1200; "
            f"$p.Open(); Start-Sleep -Milliseconds 100; $p.Close()")
     if r.returncode != 0:
-        err = (r.stderr.strip().splitlines() or ["erro desconhecido"])[-1]
+        err = (r.stderr.strip().splitlines() or [t("unknown_error")])[-1]
         return False, err
     return True, ""
 
@@ -180,14 +181,14 @@ def _hid_state(query: bool) -> Optional[dict]:
         ver = hidproto.try_command(v.path, hidproto.CMD_VERSION) if query else None
         names = []
         for i in ifaces:
-            names.append({(0x01, 0x06): "teclado HID", (0x01, 0x02): "mouse HID",
-                          (VENDOR_USAGE_PAGE, VENDOR_USAGE): "canal de controle HID (0xFF00)"}
+            names.append({(0x01, 0x06): t("if_keyboard"), (0x01, 0x02): t("if_mouse"),
+                          (VENDOR_USAGE_PAGE, VENDOR_USAGE): t("if_control")}
                          .get((i.usage_page, i.usage), f"HID {i.usage_page:04X}:{i.usage:02X}"))
         return {"kind": "hid", "path": v.path, "vidpid": (FIRMWARE_VID, pid),
                 "version": ver or "HIDBridge 2.x", "mode": "HID",
                 "manufacturer": v.manufacturer, "product": v.product, "serial": v.serial,
                 "release": v.release, "interfaces": sorted(set(names)),
-                "label": f"{ver or 'HIDBridge 2.x'} (USB HID, sem porta COM)"}
+                "label": t("label_hid", version=ver or "HIDBridge 2.x")}
     return None
 
 
@@ -200,22 +201,22 @@ def _detect_raw(query: bool = True) -> dict:
         ident = port_identity(com)
         if ident in BOOTLOADERS:
             return {"kind": "bootloader", "port": com, "vidpid": ident, "mode": "Bootloader",
-                    "interfaces": [f"porta {com} (bootloader)"],
-                    "label": f"bootloader {BOOTLOADERS[ident][0]} em {com}"}
+                    "interfaces": [t("if_bootloader_port", port=com)],
+                    "label": t("label_bootloader", desc=BOOTLOADERS[ident][0], port=com)}
     ports = cdc_firmware_ports()
     if ports:
         com, vid, pid = ports[0]
         st = {"kind": "cdc", "port": com, "vidpid": (vid, pid), "mode": "HID + CDC",
-              "interfaces": [f"{mi}" for mi in usb_interfaces(vid, pid)] or [f"porta {com}"],
-              "manufacturer": "", "product": "", "serial": "", "version": "firmware com CDC"}
+              "interfaces": [f"{mi}" for mi in usb_interfaces(vid, pid)] or [t("if_port", port=com)],
+              "manufacturer": "", "product": "", "serial": "", "version": t("firmware_with_cdc")}
         if query:
             info = [x for x in cdc_query(com, ["0 INFO"]) if x.startswith("OK 0")]
             if info:
                 st["version"] = info[0][5:]
             st.update(pnp_usb_info(vid, pid))
-        st["label"] = f"{st['version']} (porta {com}, USB {vid:04X}:{pid:04X})"
+        st["label"] = t("label_cdc", version=st["version"], port=com, usb=f"{vid:04X}:{pid:04X}")
         return st
-    return {"kind": None, "mode": "", "label": "nenhuma placa reconhecida"}
+    return {"kind": None, "mode": "", "label": t("no_board")}
 
 
 def board_mhz(state: dict) -> Optional[int]:

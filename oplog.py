@@ -26,10 +26,13 @@ _stage_handler: Callable[[str, str], None] = lambda key, status: None
 _current: Optional[dict] = None
 
 # Stages of a flash operation, in order (the interface shows each one)
-STAGES = [("detect", "Identificar a placa"), ("boot1", "Entrar no modo de gravação"),
-          ("backup", "Salvar cópia do programa atual"), ("check", "Conferir a cópia"),
-          ("boot2", "Entrar de novo no modo de gravação"), ("write", "Gravar e verificar"),
-          ("confirm", "Confirmar o novo modo")]
+STAGE_KEYS = ["detect", "boot1", "backup", "check", "boot2", "write", "confirm"]
+
+
+def stages() -> list[tuple[str, str]]:
+    """(key, title in the current language) of each stage, in order."""
+    from i18n import t
+    return [(k, t("stage_" + k)) for k in STAGE_KEYS]
 
 
 def data_dir() -> Path:
@@ -65,7 +68,7 @@ def set_handlers(step: Optional[Callable[[str], None]] = None,
 
 def stage(key: str, status: str) -> None:
     """Stage ``key`` (from STAGES) changed: 'run', 'ok', 'fail' or 'skip'."""
-    _write("etapa", f"{key}={status}")
+    _write("stage", f"{key}={status}")
     _stage_handler(key, status)
 
 
@@ -79,7 +82,7 @@ def _write(kind: str, msg: str) -> None:
 
 
 def step(msg: str) -> None:
-    _write("PASSO", msg)
+    _write("STEP ", msg)
     _step_handler(msg)
 
 
@@ -90,7 +93,7 @@ def say(msg: str = "") -> None:
 
 def detail(msg: str) -> None:
     """Log file only (e.g. avrdude's full output)."""
-    _write("dados", msg)
+    _write("data ", msg)
 
 
 def begin(operation: str) -> Path:
@@ -127,7 +130,8 @@ def end(code: int, message: str) -> Optional[dict]:
              "seconds": round(time.monotonic() - cur["t0"], 1), "log": str(cur["log"]),
              **cur["extra"]}
     with open(cur["log"], "a", encoding="utf-8") as fh:
-        fh.write(f"# resultado: código {code} - {message}\n")
+        from i18n import t
+        fh.write(t("log_result", code=code, message=message) + "\n")
     with open(history_file(), "a", encoding="utf-8") as fh:
         fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
     return entry

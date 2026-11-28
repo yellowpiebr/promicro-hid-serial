@@ -75,26 +75,26 @@ def command(path: str, cmd: int, sub: int = 0, data: bytes = b"", timeout: float
     """
     h = winhid.open_path(path)
     if h is None:
-        raise HidProtocolError("não foi possível abrir o canal HID da placa")
+        raise HidProtocolError("could not open the board's HID channel")
     try:
         report, seq = build_request(cmd, sub, data)
         if not winhid.set_feature(h, report):
-            raise HidProtocolError("a placa não aceitou o comando (SET_FEATURE falhou)")
+            raise HidProtocolError("the board did not accept the command (SET_FEATURE failed)")
         end = time.monotonic() + timeout
         while time.monotonic() < end:
             raw = winhid.get_feature(h, REPORT_ID, REPORT_LEN)
             if raw is None:
-                raise HidProtocolError("a placa não respondeu (GET_FEATURE falhou)")
+                raise HidProtocolError("the board did not answer (GET_FEATURE failed)")
             r = parse_response(raw)
             if r and r["seq"] == seq and r["cmd"] == cmd:
                 if r["version"] != PROTO_VERSION:
-                    raise HidProtocolError(f"versão de protocolo diferente ({r['version']})")
+                    raise HidProtocolError(f"different protocol version ({r['version']})")
                 if r["status"] == ST_OK:
                     return r["data"].decode("ascii", "replace")
                 if r["status"] >= 0x10:
                     raise HidProtocolError(STATUS_NAMES.get(r["status"], f"status 0x{r['status']:02X}"))
             time.sleep(0.002)
-        raise HidProtocolError("tempo esgotado esperando a resposta da placa")
+        raise HidProtocolError("timed out waiting for the board's response")
     finally:
         winhid.close(h)
 

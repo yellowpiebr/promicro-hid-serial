@@ -18,6 +18,7 @@ from typing import Optional
 
 import oplog
 from hexfile import HexError, read_hex, validate_firmware
+from i18n import t
 from usb_ids import BOOT_START
 
 TOOL = "Pro Micro HID Serial"
@@ -89,32 +90,32 @@ def verify_backup(hex_path: Path) -> BackupCheck:
     chk = BackupCheck(hex_path, False)
     meta_path = hex_path.with_suffix(".json")
     if not hex_path.exists():
-        chk.problems.append("arquivo .hex do backup não existe")
+        chk.problems.append(t("bk_hex_missing"))
         return chk
     if not meta_path.exists():
-        chk.problems.append("metadados (.json) do backup não existem")
+        chk.problems.append(t("bk_meta_missing"))
     else:
         try:
             chk.meta = json.loads(meta_path.read_text(encoding="utf-8"))
         except ValueError:
-            chk.problems.append("metadados (.json) corrompidos")
+            chk.problems.append(t("bk_meta_corrupt"))
     if chk.meta:
         if hashlib.sha256(hex_path.read_bytes()).hexdigest() != chk.meta.get("sha256"):
-            chk.problems.append("SHA-256 não confere: o arquivo foi alterado ou corrompido")
+            chk.problems.append(t("bk_sha_mismatch"))
         if chk.meta.get("mhz") not in (8, 16):
-            chk.problems.append("frequência da placa não registrada nos metadados")
+            chk.problems.append(t("bk_no_mhz"))
     try:
         mem = read_hex(hex_path)
         if 0 not in mem or max(mem) < BOOT_START - 1:
-            chk.problems.append("a leitura não cobre a área do aplicativo inteira")
+            chk.problems.append(t("bk_partial"))
     except HexError as exc:
-        chk.problems.append(f"HEX inválido: {exc}")
+        chk.problems.append(t("bk_bad_hex", err=exc))
         return chk
     chk.ok = not chk.problems
     rep = validate_firmware(hex_path, allow_boot_region=True)
     chk.restorable = chk.ok and rep.ok
     if chk.ok and not rep.ok:
-        chk.problems.append("backup íntegro, mas sem programa válido (placa vazia?): não restaurável")
+        chk.problems.append(t("bk_empty_board"))
     return chk
 
 
@@ -127,15 +128,15 @@ def check_restore(chk: BackupCheck, board: dict) -> tuple[list[str], list[str]]:
     """Compatibility of a backup with the connected board: (errors, warnings)."""
     errors, warnings = [], []
     if not chk.ok:
-        errors += chk.problems or ["backup inválido"]
+        errors += chk.problems or [t("bk_invalid")]
     elif not chk.restorable:
-        errors.append("este backup não tem um programa para restaurar")
+        errors.append(t("bk_nothing_to_restore"))
     mhz, bmhz = chk.meta.get("mhz"), board.get("mhz")
     if mhz and bmhz and mhz != bmhz:
-        errors.append(f"o backup é de uma placa de {mhz} MHz e a placa conectada é de {bmhz} MHz")
+        errors.append(t("bk_mhz_mismatch", mhz=mhz, board=bmhz))
     if mhz and not bmhz:
-        warnings.append(f"a frequência da placa será confirmada pelo bootloader (o backup é de {mhz} MHz)")
+        warnings.append(t("bk_mhz_later", mhz=mhz))
     bser, cser = chk.meta.get("board", {}).get("serial"), board.get("serial")
     if bser and cser and bser != cser:
-        warnings.append(f"o backup foi feito em outra placa (nº de série {bser}; esta é {cser})")
+        warnings.append(t("bk_other_board", saved=bser, current=cser))
     return errors, warnings

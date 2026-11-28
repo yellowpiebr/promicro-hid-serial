@@ -7,6 +7,7 @@ import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from i18n import t
 from usb_ids import APP_MAX, BOOT_START, FLASH_SIZE
 
 
@@ -26,7 +27,7 @@ def read_hex(path: Path) -> dict[int, int]:
     try:
         text = path.read_text(encoding="ascii")
     except (UnicodeDecodeError, OSError) as exc:
-        raise HexError(f"{path.name}: não foi possível ler como texto ({exc})") from None
+        raise HexError(t("hex_unreadable", name=path.name, err=exc)) from None
     mem: dict[int, int] = {}
     base = 0
     eof = False
@@ -35,24 +36,24 @@ def read_hex(path: Path) -> dict[int, int]:
         if not line:
             continue
         if eof:
-            raise HexError(f"{path.name}:{n}: dados depois do registro de fim de arquivo")
+            raise HexError(t("hex_after_eof", name=path.name, line=n))
         if not line.startswith(":"):
-            raise HexError(f"{path.name}:{n}: linha HEX inválida (não começa com ':')")
+            raise HexError(t("hex_no_colon", name=path.name, line=n))
         try:
             b = bytes.fromhex(line[1:])
         except ValueError:
-            raise HexError(f"{path.name}:{n}: caracteres não hexadecimais") from None
+            raise HexError(t("hex_not_hex", name=path.name, line=n)) from None
         if len(b) < 5 or len(b) != b[0] + 5:
-            raise HexError(f"{path.name}:{n}: tamanho do registro não confere")
+            raise HexError(t("hex_length", name=path.name, line=n))
         if (sum(b) & 0xFF) != 0:
-            raise HexError(f"{path.name}:{n}: checksum HEX inválido")
+            raise HexError(t("hex_checksum", name=path.name, line=n))
         ln, addr, typ = b[0], (b[1] << 8) | b[2], b[3]
         data = b[4:4 + ln]
         if typ == 0x00:
             for i, v in enumerate(data):
                 a = base + addr + i
                 if a >= FLASH_SIZE:
-                    raise HexError(f"{path.name}:{n}: endereço 0x{a:X} além dos 32 KB do ATmega32U4")
+                    raise HexError(t("hex_beyond_flash", name=path.name, line=n, addr=a))
                 mem[a] = v
         elif typ == 0x01:
             eof = True
@@ -63,11 +64,11 @@ def read_hex(path: Path) -> dict[int, int]:
         elif typ in (0x03, 0x05):
             pass                     # start address: irrelevant for flashing
         else:
-            raise HexError(f"{path.name}:{n}: tipo de registro 0x{typ:02X} desconhecido")
+            raise HexError(t("hex_record_type", name=path.name, line=n, typ=typ))
     if not eof:
-        raise HexError(f"{path.name}: falta o registro de fim de arquivo (arquivo incompleto?)")
+        raise HexError(t("hex_no_eof", name=path.name))
     if not mem:
-        raise HexError(f"{path.name}: não contém dados")
+        raise HexError(t("hex_empty", name=path.name))
     return mem
 
 
@@ -130,20 +131,17 @@ def validate_firmware(path: Path, allow_boot_region: bool = False) -> HexReport:
     rep.has_boot_region = any(a >= BOOT_START for a in mem)
     boot_data = any(v != 0xFF for a, v in mem.items() if a >= BOOT_START)
     if boot_data and not allow_boot_region:
-        rep.errors.append(f"o arquivo tem dados a partir de 0x{BOOT_START:04X} (área do bootloader): "
-                          f"o programa passa dos {APP_MAX} bytes disponíveis ou o arquivo inclui um "
-                          "bootloader; não será gravado")
+        rep.errors.append(t("fw_boot_region", start=BOOT_START, max=APP_MAX))
     used = [a for a, v in app.items() if v != 0xFF]
     if not used:
-        rep.errors.append("não há programa na área do aplicativo (tudo vazio)")
+        rep.errors.append(t("fw_empty"))
         return rep
     rep.app_bytes = max(used) + 1
     w0 = app.get(0, 0xFF) | (app.get(1, 0xFF) << 8)
     if not (w0 == 0x940C or (w0 & 0xF000) == 0xC000):
-        rep.errors.append(f"o endereço 0 não tem a tabela de vetores de um programa AVR (0x{w0:04X})")
+        rep.errors.append(t("fw_no_vectors", word=w0))
     if rep.has_boot_region and allow_boot_region:
-        rep.warnings.append("o arquivo tem dados na área do bootloader (0x7000+); essa parte é "
-                            "ignorada e o bootloader é preservado")
+        rep.warnings.append(t("fw_boot_ignored"))
     rep.ok = not rep.errors
     return rep
 
@@ -157,7 +155,7 @@ def app_region_hex(src: Path, boot_start: int = BOOT_START) -> tuple[Path, int]:
     mem = read_hex(src)
     app = {a: v for a, v in mem.items() if a < boot_start}
     if not app:
-        raise HexError(f"{Path(src).name} não tem dados na área do aplicativo")
+        raise HexError(t("fw_no_app", name=Path(src).name))
     used = max(a for a, v in app.items() if v != 0xFF) + 1 if any(v != 0xFF for v in app.values()) else 0
     tmp = Path(tempfile.gettempdir()) / f"promicro_{os.getpid()}_{Path(src).stem}.hex"
     write_hex(app, tmp)

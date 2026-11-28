@@ -1,6 +1,6 @@
 """Pro Micro HID Serial - orchestrates flashing the Pro Micro (ATmega32U4).
 
-``flash`` flow (each stage is shown in the interface - see oplog.STAGES):
+``flash`` flow (each stage is shown in the interface - see oplog.STAGE_KEYS):
   1. validates the firmware file(s) and identifies the board (mode, clock,
      number of connected boards);
   2. enters the Caterina bootloader (BOOT over HID, 1200-baud touch or manual
@@ -13,7 +13,7 @@
      verification;
   6. waits for the board to come back and confirms the expected mode.
 
-The bootloader and the fuses are never written.
+The bootloader and the fuses are never written. All texts come from i18n.
 
 This module still exports the names used by the interface and the launcher
 (detect_board, flash, find_avrdude, app_region_hex, RES, NO_WINDOW...).
@@ -29,6 +29,7 @@ import hidproto
 import oplog
 import programmer
 from hexfile import HexError, app_region_hex, read_hex, validate_firmware, write_hex  # noqa: F401
+from i18n import t
 from programmer import (BUNDLED_AVRDUDE, BUNDLED_AVRDUDE_CONF, RES, AvrdudeNotFound,  # noqa: F401
                         CancelToken, find_avrdude)
 from usb_ids import BOOT_START, BOOTLOADERS, FIRMWARE_PIDS  # noqa: F401
@@ -38,18 +39,22 @@ from usbdetect import (NO_WINDOW, active_ports, board_mhz, cdc_query, cdc_touch_
 BASE = Path(__file__).resolve().parent
 FIRMWARE_DIR = RES / "firmware"
 
-SUCCESS = {"hid": "Arduino no modo HID com sucesso!", "cdc": "Arduino no modo Serial com sucesso!"}
-
 # Result codes (the interface has a message for each one)
 OK, CANCELLED, BAD_FILE, NO_BOOTLOADER, BAD_MHZ, WRITE_FAILED = 0, 1, 2, 3, 4, 5
 WRONG_MODE, MANY_BOARDS, BACKUP_FAILED, TIMED_OUT, WRONG_CHIP = 6, 7, 8, 9, 10
 INCOMPATIBLE, DISCONNECTED, NO_AVRDUDE = 11, 12, 13
 
-RECOVERY_HINT = ("Para recuperar a placa: marque 'Reset manual', clique em um dos modos e, "
-                 "quando pedido, encoste o RST no GND duas vezes. O bootloader nunca é apagado.")
+
+def success_text(kind: Optional[str]) -> str:
+    """Final message for the mode the board came back in."""
+    return t({"hid": "success_hid", "cdc": "success_cdc"}.get(kind, "arduino_ready"))
 
 
-# compatibility: the old name still works
+def recovery_hint() -> str:
+    return t("recovery_hint")
+
+
+# compatibility: the old names still work
 def say(msg: str = "") -> None:
     oplog.say(msg)
 
@@ -59,14 +64,11 @@ def step(msg: str) -> None:
 
 
 def mhz_block_message(mhz: int) -> str:
-    return (f"Esta placa é de {mhz} MHz e não há versão do programa para essa frequência; "
-            "gravar outra deixaria o USB da placa sem funcionar. Gravação proibida: nada foi "
-            "alterado.")
+    return t("mhz_blocked", mhz=mhz)
 
 
 def _mhz_step(mhz: int) -> None:
-    oplog.step("Placa de 3,3 V (8 MHz) identificada: será gravada a versão de 8 MHz." if mhz == 8
-               else "Placa de 5 V (16 MHz) identificada.")
+    oplog.step(t("board_8mhz") if mhz == 8 else t("board_16mhz"))
 
 
 def _cancelled(cancel: Optional[CancelToken]) -> bool:
@@ -79,21 +81,19 @@ def enter_bootloader(state: dict, method: str = "auto") -> bool:
     if state.get("kind") == "bootloader":
         return True
     if method in ("auto", "hid") and state.get("kind") == "hid":
-        oplog.say("-> comando BOOT pelo USB HID")
+        oplog.say(t("log_boot_hid"))
         if hidproto.try_command(state["path"], hidproto.CMD_BOOT, data=b"BOOT") is not None:
             return True
-        oplog.say("   o firmware não aceitou o BOOT")
+        oplog.say(t("log_boot_refused"))
     if method in ("auto", "cdc") and state.get("kind") == "cdc":
-        oplog.say(f"-> toque de 1200 bps em {state['port']}")
+        oplog.say(t("log_touch_1200", port=state["port"]))
         ok, err = cdc_touch_1200(state["port"])
         if ok:
             return True
-        oplog.say(f"   não foi possível abrir {state['port']}: {err}")
-        oplog.step(f"A porta {state['port']} está em uso por outro programa (feche o Monitor "
-                   "Serial ou outro aplicativo) ou a placa não respondeu.")
-    oplog.say(">>> Dê DOIS toques rápidos de RST no GND do Pro Micro AGORA "
-              "(Leonardo/Micro: aperte reset duas vezes).")
-    oplog.step("Encoste o pino RST no GND duas vezes, rapidamente.")
+        oplog.say(t("log_port_open_failed", port=state["port"], err=err))
+        oplog.step(t("port_busy", port=state["port"]))
+    oplog.say(t("log_tap_rst_now"))
+    oplog.step(t("tap_rst_now"))
     return False
 
 
@@ -117,7 +117,7 @@ def wait_bootloader(before: set[str], timeout: float = 15,
 def wait_board(timeout: float = 15, cancel: Optional[CancelToken] = None) -> dict:
     """Waits for the board to come back in HID or Serial mode (out of the bootloader)."""
     end = time.monotonic() + timeout
-    st = {"kind": None, "label": "nenhuma placa reconhecida"}
+    st = {"kind": None, "label": t("no_board")}
     while time.monotonic() < end:
         if _cancelled(cancel):
             return st
@@ -134,15 +134,14 @@ def _to_bootloader(state: dict, method: str, cancel: Optional[CancelToken]):
     """Enters the bootloader: (port, identity, code). Code != 0 means it failed."""
     before = active_ports()
     manual = not enter_bootloader(state, method)
-    oplog.say("   aguardando o bootloader...")
+    oplog.say(t("log_waiting_bootloader"))
     port = wait_bootloader(before, 30 if manual else 15, cancel)
     if port is None:
         if _cancelled(cancel):
-            oplog.step("Operação cancelada. Nada foi gravado.")
+            oplog.step(t("cancelled_nothing_written"))
             return None, None, CANCELLED
-        oplog.say("O bootloader não apareceu.")
-        oplog.step("O Arduino não entrou no modo de gravação. Tente de novo marcando "
-                   "'Reset manual'.")
+        oplog.say(t("log_bootloader_missing"))
+        oplog.step(t("no_bootloader"))
         return None, None, NO_BOOTLOADER
     return port, port_identity(port), OK
 
@@ -174,27 +173,25 @@ def flash(hexfile, *, method: str = "auto", dry_run: bool = False, expect: Optio
     oplog.stage("detect", "run")
     for p in files.values():
         if not p.exists():
-            oplog.step(f"Arquivo do programa não encontrado: {p.name}")
+            oplog.step(t("file_not_found", name=p.name))
             oplog.stage("detect", "fail")
             return BAD_FILE
         rep = validate_firmware(p, allow_boot_region=from_backup)
         if not rep.ok:
-            oplog.step(f"O arquivo {p.name} não é um firmware válido: {rep.errors[0]}")
+            oplog.step(t("file_invalid", name=p.name, err=rep.errors[0]))
             oplog.stage("detect", "fail")
             return BAD_FILE
         for w in rep.warnings:
-            oplog.say(f"aviso ({p.name}): {w}")
-    oplog.step("Procurando o Arduino...")
+            oplog.say(t("log_file_warning", name=p.name, warning=w))
+    oplog.step(t("searching"))
     state = detect_board()
-    oplog.say(f"   {state['label']}  [frequência: {state.get('mhz') or 'desconhecida'}, "
-              f"placas: {state.get('count', 0)}]")
+    oplog.say(t("log_board_found", label=state["label"], mhz=state.get("mhz") or t("unknown"),
+                count=state.get("count", 0)))
     if state.get("count", 0) > 1:
-        oplog.step("Há mais de um Arduino conectado. Deixe conectado só o que vai ser gravado "
-                   "e tente de novo.")
+        oplog.step(t("many_boards"))
         oplog.stage("detect", "fail")
         return MANY_BOARDS
-    oplog.step("Arduino encontrado." if state["kind"] else
-               "Arduino não reconhecido. Será preciso fazer o reset manual.")
+    oplog.step(t("board_found") if state["kind"] else t("board_unknown_manual"))
     sel = state.get("mhz")
     if sel is not None:
         if sel not in files:
@@ -205,45 +202,44 @@ def flash(hexfile, *, method: str = "auto", dry_run: bool = False, expect: Optio
     if restore_check is not None:
         errors, warnings = restore_check(state)
         for w in warnings:
-            oplog.step(f"Atenção: {w}.")
+            oplog.step(t("attention", warning=w))
         if errors:
-            oplog.step("Restauração recusada: " + "; ".join(errors) + ". Nada foi alterado.")
+            oplog.step(t("restore_refused", errors="; ".join(errors)))
             oplog.stage("detect", "fail")
             return INCOMPATIBLE
     oplog.stage("detect", "ok")
     if dry_run:
-        how = {"hid": "comando BOOT pelo HID", "cdc": f"toque de 1200 bps em {state.get('port')}",
-               "bootloader": "já está no bootloader"}.get(state["kind"], "reset duplo manual")
-        oplog.say(f"== Simulação ==\n   entraria no bootloader por: {how}\n   nada foi alterado.")
+        how = {"hid": t("how_boot_hid"), "cdc": t("how_touch", port=state.get("port")),
+               "bootloader": t("how_in_bootloader")}.get(state["kind"], t("how_manual"))
+        oplog.say(t("log_simulation", how=how))
         if sel is None:
-            oplog.step("A frequência da placa será confirmada durante a gravação.")
-        for key, _ in oplog.STAGES[1:]:
+            oplog.step(t("mhz_confirm_later"))
+        for key in oplog.STAGE_KEYS[1:]:
             oplog.stage(key, "skip")
-        oplog.step("Simulação concluída. Nada foi alterado.")
+        oplog.step(t("sim_done"))
         return OK
     try:
         avrdude, conf = find_avrdude()
     except AvrdudeNotFound as exc:
         oplog.say(str(exc))
-        oplog.step("A ferramenta de gravação (avrdude) não foi encontrada. Use o .exe ou "
-                   "instale o Arduino IDE com 'Arduino AVR Boards'.")
+        oplog.step(t("no_avrdude"))
         return NO_AVRDUDE
     if _cancelled(cancel):
-        oplog.step("Operação cancelada. Nada foi gravado.")
+        oplog.step(t("cancelled_nothing_written"))
         return CANCELLED
 
     # ---- 2. bootloader and clock
     oplog.stage("boot1", "run")
-    oplog.step("Preparando o Arduino para a gravação...")
+    oplog.step(t("preparing"))
     port, ident, rc = _to_bootloader(state, method, cancel)
     if rc:
         oplog.stage("boot1", "fail")
         return rc
-    desc, bl_mhz = BOOTLOADERS.get(ident, ("bootloader desconhecido", None))
-    oplog.say(f"   bootloader: {desc} em {port}" + (f" (USB {ident[0]:04X}:{ident[1]:04X})" if ident else ""))
+    desc, bl_mhz = BOOTLOADERS.get(ident, (t("unknown_bootloader"), None))
+    oplog.say(t("log_bootloader_at", desc=desc, port=port,
+                usb=f" (USB {ident[0]:04X}:{ident[1]:04X})" if ident else ""))
     if bl_mhz is None and sel is None:
-        oplog.step("Não foi possível confirmar a frequência desta placa (16 ou 8 MHz). Gravação "
-                   "proibida por segurança: nada foi alterado.")
+        oplog.step(t("mhz_unconfirmed"))
         oplog.stage("boot1", "fail")
         return BAD_MHZ
     final = bl_mhz if bl_mhz is not None else sel      # the bootloader has the final word
@@ -262,16 +258,16 @@ def flash(hexfile, *, method: str = "auto", dry_run: bool = False, expect: Optio
     # ---- 3. mandatory backup
     if backup_first:
         oplog.stage("backup", "run")
-        oplog.step("Salvando uma cópia do programa atual...")
+        oplog.step(t("saving_backup"))
         bk = backup.new_backup_path(state)
         res = programmer.run(base_cmd + [f"-P{port}", f"-Uflash:r:{bk}:i"], timeout=timeout,
                              cancel=cancel, cancellable=True)
-        diag = programmer.diagnose(res, "A cópia de segurança")
+        diag = programmer.diagnose(res, t("action_backup"))
         if diag is None and not bk.exists():
-            diag = (BACKUP_FAILED, "O avrdude terminou, mas a cópia não foi criada.")
+            diag = (BACKUP_FAILED, t("backup_not_created"))
         if diag:
             oplog.step(diag[1])
-            oplog.step("Nada foi gravado: o programa atual continua na placa.")
+            oplog.step(t("nothing_written_program_kept"))
             oplog.stage("backup", "fail")
             for p in (bk, bk.with_suffix(".json")):
                 if p.exists() and diag[0] != OK:
@@ -285,20 +281,19 @@ def flash(hexfile, *, method: str = "auto", dry_run: bool = False, expect: Optio
         except (HexError, OSError) as exc:
             chk = backup.BackupCheck(bk, False, [str(exc)])
         if not chk.ok:
-            oplog.step("A cópia de segurança não passou na conferência (" + "; ".join(chk.problems)
-                       + "). Nada foi gravado.")
+            oplog.step(t("backup_check_failed", problems="; ".join(chk.problems)))
             oplog.stage("check", "fail")
             return BACKUP_FAILED
         oplog.annotate(backup=str(bk))
-        oplog.step(f"Cópia do programa atual salva e conferida ({bk.name}).")
+        oplog.step(t("backup_saved", name=bk.name))
         oplog.stage("check", "ok")
 
         # ---- 4. bootloader again (the read returns the board to the old program)
         if _cancelled(cancel):
-            oplog.step("Operação cancelada depois da cópia. Nada foi gravado.")
+            oplog.step(t("cancelled_after_backup"))
             return CANCELLED
         oplog.stage("boot2", "run")
-        oplog.step("Reiniciando o Arduino no modo de gravação...")
+        oplog.step(t("rebooting_to_bootloader"))
         if state["kind"] in ("hid", "cdc"):
             st2 = wait_board(15, cancel)
         else:
@@ -309,8 +304,7 @@ def flash(hexfile, *, method: str = "auto", dry_run: bool = False, expect: Optio
             oplog.stage("boot2", "fail")
             return rc
         if ident2 != ident:
-            oplog.step("O modo de gravação apareceu com outra identidade USB (outra placa?). "
-                       "Nada foi gravado.")
+            oplog.step(t("other_identity"))
             oplog.stage("boot2", "fail")
             return INCOMPATIBLE
         oplog.stage("boot2", "ok")
@@ -323,44 +317,42 @@ def flash(hexfile, *, method: str = "auto", dry_run: bool = False, expect: Optio
     try:
         trimmed, used = app_region_hex(hexsel)
     except HexError as exc:
-        oplog.step(f"O arquivo não pôde ser preparado: {exc}. Nada foi gravado.")
+        oplog.step(t("file_prepare_failed", err=exc))
         oplog.stage("write", "fail")
         return BAD_FILE
-    oplog.say(f"   versão escolhida: {hexsel.name} ({used} bytes de programa, {final} MHz)")
-    oplog.step("Gravando o novo programa... não desconecte a placa.")
+    oplog.say(t("log_build_chosen", name=hexsel.name, used=used, mhz=final))
+    oplog.step(t("writing"))
     res = programmer.run(base_cmd + [f"-P{port}", f"-Uflash:w:{trimmed}:i"], timeout=timeout,
                          cancel=cancel, cancellable=False)
     try:
         trimmed.unlink()
     except OSError:
         pass
-    diag = programmer.diagnose(res, "A gravação")
+    diag = programmer.diagnose(res, t("action_write"))
     if diag is None and res.verified_bytes is None:
-        diag = (WRITE_FAILED, "O avrdude não confirmou a verificação da gravação.")
+        diag = (WRITE_FAILED, t("not_verified"))
     if diag:
         oplog.step(diag[1])
-        oplog.step(RECOVERY_HINT + (" A cópia do programa anterior está salva e pode ser restaurada "
-                                    "na aba Backups." if backup_first else ""))
+        oplog.step(recovery_hint() + (t("backup_can_restore") if backup_first else ""))
         oplog.stage("write", "fail")
         return diag[0]
-    oplog.step(f"Gravação concluída e conferida ({res.verified_bytes} bytes verificados).")
+    oplog.step(t("write_done", count=res.verified_bytes))
     oplog.stage("write", "ok")
 
     # ---- 6. mode confirmation
     oplog.stage("confirm", "run")
-    oplog.step("Reiniciando o Arduino...")
+    oplog.step(t("restarting"))
     st = wait_board()
-    oplog.say(f"   agora: {st['label']}")
+    oplog.say(t("log_now", label=st["label"]))
     if st["kind"] == "cdc":
         for line in cdc_query(st["port"], ["0 INFO", "0 STAT"]):
             oplog.say(f"   {st['port']} <- {line}")
     if expect and st["kind"] != expect:
-        oplog.step("A gravação foi verificada, mas o Arduino voltou de um jeito diferente do "
-                   "esperado. " + RECOVERY_HINT)
+        oplog.step(t("wrong_mode") + recovery_hint())
         oplog.stage("confirm", "fail")
         return WRONG_MODE
     oplog.stage("confirm", "ok")
-    oplog.step(SUCCESS.get(st["kind"], "Arduino pronto."))
+    oplog.step(success_text(st["kind"]))
     return OK
 
 
@@ -373,7 +365,7 @@ def restore(backup_path: Path, *, method: str = "auto", dry_run: bool = False,
     """
     chk = backup.verify_backup(Path(backup_path))
     if not chk.ok or not chk.restorable:
-        oplog.step("Este backup não pode ser restaurado: " + "; ".join(chk.problems or ["inválido"]) + ".")
+        oplog.step(t("backup_not_restorable", problems="; ".join(chk.problems or [t("invalid")])))
         return INCOMPATIBLE
     kind = chk.meta.get("board", {}).get("kind")
     return flash({chk.meta["mhz"]: Path(backup_path)}, method=method, dry_run=dry_run,
