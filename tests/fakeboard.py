@@ -1,7 +1,8 @@
-"""Placa virtual para os testes: flash de 32 KB, bootloader e um avrdude falso.
+"""Virtual board for the tests: 32 KB flash, bootloader and a fake avrdude.
 
-Substitui, no módulo ``fwflash``, só as funções que tocam o hardware (USB,
-registro, avrdude). Toda a lógica de decisão, backup e verificação é a real.
+Replaces, in the ``fwflash`` module, only the functions that touch hardware
+(USB, registry, avrdude). All the decision, backup and verification logic is
+the real one.
 """
 import os
 import re
@@ -35,7 +36,7 @@ _KNOWN = None
 
 
 def kind_of(app: bytes):
-    """Modo do firmware que está na flash (comparando com os firmwares conhecidos)."""
+    """Mode of the firmware in the flash (compared with the known firmwares)."""
     global _KNOWN
     if _KNOWN is None:
         _KNOWN = [(_program(f), "hid" if "-hid-" in f.name else "cdc")
@@ -47,26 +48,26 @@ def kind_of(app: bytes):
 
 
 class FakeBoard:
-    """Estado de uma placa: modo, frequência, flash e bootloader."""
+    """State of a board: mode, clock, flash and bootloader."""
 
     def __init__(self, kind="hid", mhz=16, bootloader=(0x2341, 0x0036), firmware=HID16,
                  count=1, serial="SERIE1"):
         self.kind, self.mhz, self.bl, self.count, self.serial = kind, mhz, bootloader, count, serial
         self.flash = {a: 0xFF for a in range(0x8000)}
-        for a in range(0x7000, 0x8000):           # "bootloader" que não pode mudar
+        for a in range(0x7000, 0x8000):           # "bootloader" that must never change
             self.flash[a] = (a * 7) & 0xFF
         if firmware:
             self.load(firmware)
         self.in_boot = False
         self.boot_entries = 0
         self.runs: list[dict] = []
-        self.fail_read = self.fail_write = None   # saída de erro do avrdude a simular
+        self.fail_read = self.fail_write = None   # avrdude error output to simulate
         self.corrupt_backup = False
         self.read_signature = SIG_OK
         self.write_verified = True
-        self.timeout_on = None                    # "read" ou "write"
-        self.cancel_during_read = None            # CancelToken a acionar durante a leitura
-        self.second_bootloader = None             # identidade diferente na 2ª entrada
+        self.timeout_on = None                    # "read" or "write"
+        self.cancel_during_read = None            # CancelToken to trigger during the read
+        self.second_bootloader = None             # different identity on the 2nd entry
         self.unknown_new_port = False
 
     def load(self, path):
@@ -96,7 +97,7 @@ class FakeBoard:
 
 
 def install(board: FakeBoard, test):
-    """Liga a placa virtual ao fwflash; restaura tudo no fim do teste."""
+    """Connects the virtual board to fwflash; restores everything at the end of the test."""
     data = tempfile.mkdtemp(prefix="promicro_test_")
     old_env = os.environ.get("PROMICRO_DATA_DIR")
     os.environ["PROMICRO_DATA_DIR"] = data
@@ -149,16 +150,16 @@ def install(board: FakeBoard, test):
             hexfile.write_hex(dict(board.flash), path)
             if board.corrupt_backup:
                 path.write_text(path.read_text().replace(":10000000", ":10000001", 1))
-            board.in_boot = False                 # 'E': volta ao programa antigo
+            board.in_boot = False                 # 'E': back to the old program
             return programmer.AvrResult(0, board.read_signature + "Writing 32768 bytes to output file")
         if board.fail_write:
             board.in_boot = False
             return programmer.AvrResult(1, SIG_OK + board.fail_write)
         mem = hexfile.read_hex(path)
-        assert max(mem) < 0x7000, "o bootloader nunca pode ser gravado"
+        assert max(mem) < 0x7000, "the bootloader must never be written"
         for a, v in mem.items():
             board.flash[a] = v
-        board.kind = kind_of(board.app()) or board.kind   # como a placa real: pelo programa
+        board.kind = kind_of(board.app()) or board.kind   # like the real board: by the program
         board.in_boot = False
         out = SIG_OK + (f"{len(mem)} bytes of flash verified" if board.write_verified else "")
         return programmer.AvrResult(0, out)
@@ -170,7 +171,7 @@ def install(board: FakeBoard, test):
     fwflash.find_avrdude = lambda: ("avrdude.exe", "avrdude.conf")
     fwflash.cdc_query = lambda com, lines, wait_ms=1500: []
     programmer.run = fake_run
-    clock = [0.0]                                 # relógio falso: avança no sleep
+    clock = [0.0]                                 # fake clock: advances on sleep
 
     def fake_sleep(s):
         clock[0] += s

@@ -1,12 +1,12 @@
-"""Pro Micro HID Serial - interface gráfica (tkinter, sem dependências).
+"""Pro Micro HID Serial - graphical interface (tkinter, no dependencies).
 
-Mostra a placa conectada e troca o firmware:
-  Ativar modo HID    -> firmware USB HID (sem CDC / sem porta COM)
-  Ativar modo Serial -> firmware com CDC (porta COM)
-Toda gravação faz antes um backup da flash, conferido; os backups podem ser
-restaurados na aba Backups.
+Shows the connected board and switches the firmware:
+  Ativar modo HID    -> USB HID firmware (no CDC / no COM port)
+  Ativar modo Serial -> firmware with CDC (COM port)
+Every write first makes a checked backup of the flash; backups can be restored
+in the Backups tab. The interface text is in Portuguese.
 
-    pyw promicro_gui.py            (ou "Pro Micro HID Serial.exe")
+    pyw promicro_gui.py            (or "Pro Micro HID Serial.exe")
     py  promicro_gui.py --autoteste
 """
 from __future__ import annotations
@@ -26,7 +26,7 @@ import fwflash
 import oplog
 from usb_ids import VENDOR_NAMES
 
-# versão por frequência da placa: 16 MHz (Pro Micro 5 V) / 8 MHz (Pro Micro 3,3 V)
+# build per board clock: 16 MHz (Pro Micro 5 V) / 8 MHz (Pro Micro 3.3 V)
 HID_HEX = {16: fwflash.FIRMWARE_DIR / "HIDBridge-2.0.0-hid-16MHz.hex",
            8: fwflash.FIRMWARE_DIR / "HIDBridge-2.0.0-hid-8MHz.hex"}
 CDC_HEX = {16: fwflash.FIRMWARE_DIR / "HIDBridge-1.2.0-cdc-16MHz.hex",
@@ -35,7 +35,7 @@ MHZ_TEXT = {16: "16 MHz (5 V)", 8: "8 MHz (3,3 V)"}
 REFRESH_MS = 3000
 APP = "Pro Micro HID Serial"
 
-KIND_STYLE = {   # tipo -> (texto do modo, cor)
+KIND_STYLE = {   # kind -> (mode text, color)
     "hid": ("Modo HID - sem porta COM", "#2e7d32"),
     "cdc": ("Modo Serial (HID + CDC)", "#1565c0"),
     "bootloader": ("Bootloader (modo gravação)", "#ef6c00"),
@@ -73,7 +73,7 @@ class ProMicroApp:
         self.state: dict = {"kind": None, "label": "verificando..."}
         self._refreshing = False
         self._closing = False
-        # passos simples -> registro; detalhes técnicos -> só no arquivo de log
+        # plain steps -> session log; technical details -> log file only
         oplog.set_handlers(step=self._say, say=lambda msg="": None,
                            stage=lambda k, s: self.q.put(("stage", k, s)))
 
@@ -104,7 +104,7 @@ class ProMicroApp:
         self.root.after(400, self.reload_backups)
         self.root.after(500, self.reload_history)
 
-    # ------------------------------------------------------------ abas
+    # ------------------------------------------------------------ tabs
     def _build_board_tab(self) -> None:
         tab = ttk.Frame(self.nb, padding=10)
         self.nb.add(tab, text="Placa")
@@ -212,8 +212,8 @@ class ProMicroApp:
         self.log.pack(fill="both", expand=True)
         ttk.Button(tab, text="Limpar registro", command=self.clear_log).pack(anchor="e", pady=(6, 0))
 
-    # ------------------------------------------------------------ registro
-    def _say(self, msg: str = "") -> None:      # chamado em qualquer thread
+    # ------------------------------------------------------------ session log
+    def _say(self, msg: str = "") -> None:      # called from any thread
         self.q.put(("log", str(msg)))
 
     def _append(self, text: str) -> None:
@@ -251,7 +251,7 @@ class ProMicroApp:
         if not self._closing:
             self.root.after(80, self._pump)
 
-    # ------------------------------------------------------------ etapas
+    # ------------------------------------------------------------ stages
     def _reset_stages(self) -> None:
         for lbl, title in self.stage_lbl.values():
             lbl.configure(text=f"{ICON['wait']}  {title}", fg=ICON_COLOR["wait"])
@@ -263,12 +263,12 @@ class ProMicroApp:
         lbl, title = self.stage_lbl[key]
         lbl.configure(text=f"{ICON[status]}  {title}", fg=ICON_COLOR[status])
         if key == "write" and status == "run":
-            self.b_cancel.configure(state="disabled")      # a escrita não é interrompida
+            self.b_cancel.configure(state="disabled")      # the write is never interrupted
         done = sum(1 for k, (l, _) in self.stage_lbl.items()
                    if l.cget("text")[0] in (ICON["ok"], ICON["skip"]))
         self.bar.configure(value=done)
 
-    # ------------------------------------------------------------ estado da placa
+    # ------------------------------------------------------------ board state
     def _show_state(self, st: dict) -> None:
         self.state = st
         self._refreshing = False
@@ -305,7 +305,7 @@ class ProMicroApp:
         threading.Thread(target=job, daemon=True).start()
 
     def light_refresh(self) -> None:
-        """Consulta periódica leve: não abre a porta COM nem envia comandos."""
+        """Light periodic query: does not open the COM port or send commands."""
         if not self.busy and not self._refreshing and not self._closing:
             self._detect(query=False)
         if not self._closing:
@@ -317,7 +317,7 @@ class ProMicroApp:
         self.l_mode.configure(text="consultando...")
         self._detect(query=True)
 
-    # ------------------------------------------------------------ backups e histórico
+    # ------------------------------------------------------------ backups and history
     def reload_backups(self) -> None:
         def job():
             items = backup.list_backups()
@@ -377,7 +377,7 @@ class ProMicroApp:
             t.insert("1.0", f"Não foi possível abrir o log: {exc}")
         t.configure(state="disabled")
 
-    # ------------------------------------------------------------ operações
+    # ------------------------------------------------------------ operations
     def _set_busy(self, busy: bool) -> None:
         self.busy = busy
         for b in (self.b_hid, self.b_restore, self.b_refresh, self.b_bk_restore):
@@ -387,7 +387,7 @@ class ProMicroApp:
             self.banner.pack_forget()
 
     def _start(self, title: str, work, confirm_text: str) -> None:
-        # uma consulta à placa ainda em andamento não pode correr junto com a gravação
+        # a board query still in progress must not run at the same time as the write
         if self._refreshing:
             self.root.after(150, lambda: self._start(title, work, confirm_text))
             return
@@ -480,7 +480,7 @@ class ProMicroApp:
 
 
 def autotest() -> int:
-    """Abre a janela, consulta a placa e simula as duas ações (nada é gravado)."""
+    """Opens the window, queries the board and simulates both actions (nothing is written)."""
     import tempfile
     os.environ.setdefault("PROMICRO_DATA_DIR", tempfile.mkdtemp(prefix="promicro_autoteste_"))
     root = tk.Tk()

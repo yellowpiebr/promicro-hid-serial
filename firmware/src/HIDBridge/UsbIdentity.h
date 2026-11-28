@@ -1,44 +1,44 @@
 /*
- * UsbIdentity.h - identidade USB do dispositivo (ÚNICO lugar a editar).
+ * UsbIdentity.h - USB identity of the device (the ONLY place to edit).
  *
- * O módulo HidCtl serve o Device Descriptor e as strings a partir destes
- * valores, então eles valem independentemente do que a definição de placa
- * passar ao core. Mantenha HB_USB_VID/HB_USB_PID iguais aos de usb_ids.py,
- * que o programa usa para procurar o dispositivo.
+ * The HidCtl module serves the Device Descriptor and the strings from these
+ * values, so they apply regardless of what the board definition passes to
+ * the core. Keep HB_USB_VID/HB_USB_PID equal to those in usb_ids.py, which the
+ * program uses to find the device.
  *
- * IMPORTANTE - VID/PID AUTORIZADOS
- *   O par padrão 1209:0001 é um "Test PID" do pid.codes. Segundo o pid.codes,
- *   ele é reservado para TESTES PRIVADOS: qualquer um pode usá-lo enquanto
- *   testa internamente, mas ele NÃO é único e NÃO pode ser usado em
- *   dispositivos redistribuídos, vendidos ou fabricados.
- *   Para uso definitivo, use um par autorizado:
- *     - um PID próprio do pid.codes (projetos open source: https://pid.codes/howto/), ou
- *     - um VID da sua organização junto ao USB-IF.
- *   Não use VIDs de terceiros (Arduino 0x2341, SparkFun 0x1B4F etc.).
+ * IMPORTANT - AUTHORIZED VID/PID
+ *   The default pair 1209:0001 is a pid.codes "Test PID". According to
+ *   pid.codes, it is reserved for PRIVATE TESTING: anyone may use it while
+ *   testing internally, but it is NOT unique and must NOT be used in devices
+ *   that are redistributed, sold or manufactured.
+ *   For permanent use, use an authorized pair:
+ *     - your own pid.codes PID (open source projects: https://pid.codes/howto/), or
+ *     - a VID of your organization from the USB-IF.
+ *   Do not use third-party VIDs (Arduino 0x2341, SparkFun 0x1B4F etc.).
  *
- * bcdDevice: aumente sempre que mudar o conjunto de interfaces/descritores.
- * O Windows guarda em cache a configuração por VID/PID/bcdDevice; um valor
- * novo força a reenumeração limpa.
+ * bcdDevice: increase it whenever the set of interfaces/descriptors changes.
+ * Windows caches the configuration per VID/PID/bcdDevice; a new value forces a
+ * clean re-enumeration.
  *
- * Observação: o bootloader Caterina tem identidade própria (gravada nele) e
- * aparece como porta COM só durante a gravação; isso não muda aqui.
+ * Note: the Caterina bootloader has its own identity (stored in it) and only
+ * shows up as a COM port while flashing; that does not change here.
  */
 #pragma once
 
-// Os valores podem ser trocados na compilação (-DHB_USB_PID=...). O Pro Micro
-// HID Serial usa PID 0x0002 nas versões de 8 MHz (Pro Micro 3,3 V), para
-// identificar a frequência da placa pela identidade USB.
+// The values can be overridden at build time (-DHB_USB_PID=...). Pro Micro HID
+// Serial uses PID 0x0002 for the 8 MHz builds (Pro Micro 3.3 V), to identify
+// the board's clock from its USB identity.
 #ifndef HB_USB_VID
 #define HB_USB_VID           0x1209
 #endif
 #ifndef HB_USB_PID
 #if F_CPU == 8000000L
-#define HB_USB_PID           0x0002          // versão de 8 MHz (3,3 V)
+#define HB_USB_PID           0x0002          // 8 MHz build (3.3 V)
 #else
 #define HB_USB_PID           0x0001
 #endif
 #endif
-#define HB_USB_BCD_DEVICE    0x0200          // 2.00 = protocolo HID v2
+#define HB_USB_BCD_DEVICE    0x0200          // 2.00 = HID protocol v2
 
 #define HB_USB_MANUFACTURER  "HIDAutomation"
 #if F_CPU == 8000000L
@@ -47,14 +47,14 @@
 #define HB_USB_PRODUCT       "HIDBridge Pro Micro"
 #endif
 
-// Número de série (iSerialNumber):
-//   1 = único por chip: 20 dígitos hex dos bytes 0x0E..0x17 da linha de
-//       assinatura do ATmega32U4 (o mesmo que o LUFA usa). Se o chip não tiver
-//       esse valor gravado (tudo 0xFF/0x00), usa HB_USB_SERIAL.
-//   0 = fixo: HB_USB_SERIAL (use um valor diferente por placa).
+// Serial number (iSerialNumber):
+//   1 = unique per chip: 20 hex digits from bytes 0x0E..0x17 of the ATmega32U4
+//       signature row (the same LUFA uses). If the chip does not have this
+//       value programmed (all 0xFF/0x00), HB_USB_SERIAL is used.
+//   0 = fixed: HB_USB_SERIAL (use a different value for each board).
 #define HB_USB_SERIAL_FROM_SIGROW  1
 #define HB_USB_SERIAL        "HB-0001"
 
 #if (HB_USB_VID == 0x1209) && (HB_USB_PID >= 0x0001) && (HB_USB_PID <= 0x0010)
-#warning "HIDBridge: usando um Test PID do pid.codes (1209:0001-0010). Apenas para testes privados; nao redistribua. Veja UsbIdentity.h."
+#warning "HIDBridge: using a pid.codes Test PID (1209:0001-0010). For private testing only; do not redistribute. See UsbIdentity.h."
 #endif

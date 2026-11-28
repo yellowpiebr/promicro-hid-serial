@@ -1,35 +1,35 @@
 /*
- * Protocol.h - protocolo HIDBridge v2 sobre USB HID Feature Reports.
+ * Protocol.h - HIDBridge v2 protocol over USB HID Feature Reports.
  *
- * Mantenha em sincronia com hidproto.py e docs/PROTOCOL.md (o teste
- * tests/test_firmware_src.py compara as constantes).
+ * Keep in sync with hidproto.py and docs/PROTOCOL.md (the test
+ * tests/test_firmware_src.py compares the constants).
  *
  * ---------------------------------------------------------------------------
- * Feature Report ID 1 (64 bytes, incluindo o Report ID) - nos dois sentidos
+ * Feature Report ID 1 (64 bytes, including the Report ID) - both directions
  *
- *   SET_FEATURE (PC -> dispositivo) = comando
- *   GET_FEATURE (dispositivo -> PC) = estado/resposta do último comando
+ *   SET_FEATURE (PC -> device) = command
+ *   GET_FEATURE (device -> PC) = state/response of the last command
  *
- *   byte  campo
+ *   byte  field
  *   0     Report ID (= 1)
- *   1     versão do protocolo (= 2)
- *   2     comando           (CMD_*)
- *   3     subcomando
- *   4-5   sequência (uint16, little-endian; 0 = sem deduplicação)
- *   6     status            (ST_*; 0 nos comandos)
- *   7     tamanho dos dados (0..55)
- *   8-62  dados (55 bytes; o que sobra é zero)
- *   63    CRC-8 (polinômio 0x07, valor inicial 0) dos bytes 1..62
+ *   1     protocol version (= 2)
+ *   2     command           (CMD_*)
+ *   3     subcommand
+ *   4-5   sequence (uint16, little-endian; 0 = no deduplication)
+ *   6     status            (ST_*; 0 in commands)
+ *   7     data length (0..55)
+ *   8-62  data (55 bytes; the rest is zero)
+ *   63    CRC-8 (polynomial 0x07, initial value 0) of bytes 1..62
  *
- * Input Report ID 2 (16 bytes) - eventos espontâneos (endpoint de interrupção)
+ * Input Report ID 2 (16 bytes) - spontaneous events (interrupt endpoint)
  *
  *   0     Report ID (= 2)
- *   1     versão do protocolo
- *   2     evento (EVT_*)
- *   3     argumento (ex.: origem da emergência)
- *   4-5   sequência relacionada (0 se nenhuma)
- *   6-14  texto curto ASCII (preenchido com zeros)
- *   15    CRC-8 dos bytes 1..14
+ *   1     protocol version
+ *   2     event (EVT_*)
+ *   3     argument (e.g. source of the emergency)
+ *   4-5   related sequence (0 if none)
+ *   6-14  short ASCII text (zero-padded)
+ *   15    CRC-8 of bytes 1..14
  * ---------------------------------------------------------------------------
  */
 #pragma once
@@ -39,8 +39,8 @@
 
 #define HB_FEATURE_ID      1
 #define HB_EVENT_ID        2
-#define HB_REPORT_LEN      64      // Feature Report, com o Report ID
-#define HB_EVENT_LEN       16      // Input Report de eventos, com o Report ID
+#define HB_REPORT_LEN      64      // Feature Report, including the Report ID
+#define HB_EVENT_LEN       16      // event Input Report, including the Report ID
 #define HB_DATA_MAX        55
 
 #define HB_OFF_ID          0
@@ -60,54 +60,54 @@
 #define HB_EVT_TEXT_MAX    9
 #define HB_EVT_OFF_CRC     15
 
-// ---- comandos
+// ---- commands
 #define CMD_PING           0x01
-#define CMD_STAT           0x02    // sub 0 = estado, 1 = contadores
-#define CMD_USB            0x03    // sub 0 = ids, 1 = fabricante, 2 = produto, 3 = nº de série
+#define CMD_STAT           0x02    // sub 0 = state, 1 = counters
+#define CMD_USB            0x03    // sub 0 = ids, 1 = manufacturer, 2 = product, 3 = serial number
 #define CMD_VERSION        0x04
-#define CMD_RESET          0x05    // sub 0 = solta tudo, 1 = só teclado, 2 = estado lógico completo
+#define CMD_RESET          0x05    // sub 0 = release all, 1 = keyboard only, 2 = full logical state
 #define CMD_CONFIG         0x06    // sub 1 = HOLD ms (u32), 2 = LINK ms (u32)
 #define CMD_KEY            0x10
 #define CMD_MOUSE          0x20
-#define CMD_BOOT           0x7E    // dados = "BOOT": reinicia no bootloader (gravação)
-#define CMD_EMERGENCY      0x7F    // tratado na hora, dentro da interrupção USB
+#define CMD_BOOT           0x7E    // data = "BOOT": restarts into the bootloader (flashing)
+#define CMD_EMERGENCY      0x7F    // handled immediately, inside the USB interrupt
 
-// subcomandos de CMD_KEY
-#define KEY_DOWN           1       // u8 código
-#define KEY_UP             2       // u8 código
-#define KEY_PRESS          3       // u32 hold_ms + n x u8 código (combinação)
-#define KEY_TYPE           4       // u16 press_ms + u16 gap_ms + n x (u8 mods, u8 uso HID)
+// CMD_KEY subcommands
+#define KEY_DOWN           1       // u8 code
+#define KEY_UP             2       // u8 code
+#define KEY_PRESS          3       // u32 hold_ms + n x u8 code (combination)
+#define KEY_TYPE           4       // u16 press_ms + u16 gap_ms + n x (u8 mods, u8 HID usage)
 
-// subcomandos de CMD_MOUSE
-#define MOUSE_DOWN         1       // u8 máscara
-#define MOUSE_UP           2       // u8 máscara
-#define MOUSE_CLICK        3       // u8 máscara, u16 n, u32 intervalo_ms, u32 hold_ms
+// CMD_MOUSE subcommands
+#define MOUSE_DOWN         1       // u8 mask
+#define MOUSE_UP           2       // u8 mask
+#define MOUSE_CLICK        3       // u8 mask, u16 n, u32 interval_ms, u32 hold_ms
 #define MOUSE_MOVE         4       // i16 dx, i16 dy
-#define MOUSE_SMOOTH       5       // i16 dx, i16 dy, u16 duração_ms
-#define MOUSE_WHEEL        6       // i16 vertical, i16 horizontal, u16 intervalo_ms
+#define MOUSE_SMOOTH       5       // i16 dx, i16 dy, u16 duration_ms
+#define MOUSE_WHEEL        6       // i16 vertical, i16 horizontal, u16 interval_ms
 
-// ---- status (byte 6 da resposta)
-#define ST_NONE            0x00    // nenhum comando desde a energização
-#define ST_QUEUED          0x01    // aceito, aguardando execução (equivale ao antigo ACK)
-#define ST_BUSY            0x02    // em execução
+// ---- status (byte 6 of the response)
+#define ST_NONE            0x00    // no command since power-up
+#define ST_QUEUED          0x01    // accepted, waiting to run (same as the old ACK)
+#define ST_BUSY            0x02    // running
 #define ST_OK              0x03
 #define ST_BADARGS         0x10
 #define ST_UNKNOWN         0x11
 #define ST_ABORTED         0x12
 #define ST_SAFEMODE        0x13
 #define ST_KEYFULL         0x14
-#define ST_BADCRC          0x15    // relatório corrompido -> PC retransmite
-#define ST_BADVERSION      0x16    // versão de protocolo diferente
+#define ST_BADCRC          0x15    // corrupted report -> PC retransmits
+#define ST_BADVERSION      0x16    // different protocol version
 
-// ---- eventos (Input Report 2)
-#define EVT_ABORT          1       // arg = origem (SRC_*)
-#define EVT_TIMEOUT        2       // auto-liberação por HOLD
-#define EVT_LINK           3       // vigia de conexão: PC parou de se comunicar
+// ---- events (Input Report 2)
+#define EVT_ABORT          1       // arg = source (SRC_*)
+#define EVT_TIMEOUT        2       // HOLD auto-release
+#define EVT_LINK           3       // connection watchdog: PC stopped talking
 
 #define SRC_HOST           1
 #define SRC_BUTTON         2
 
-/** CRC-8, polinômio x^8 + x^2 + x + 1 (0x07), valor inicial 0. */
+/** CRC-8, polynomial x^8 + x^2 + x + 1 (0x07), initial value 0. */
 static inline uint8_t hbCrc8(const uint8_t *p, uint8_t n) {
   uint8_t crc = 0;
   while (n--) {

@@ -1,19 +1,22 @@
-# Definição de placa HIDBridge (USB HID, sem CDC) - Arduino Pro Micro / ATmega32U4
+# HIDBridge board definition (USB HID, no CDC) - Arduino Pro Micro / ATmega32U4
 #
-# Usa o core, a variante e o avrdude do pacote oficial "Arduino AVR Boards"
-# (arduino:avr, testado com 1.8.8); este pacote só muda as opções de compilação:
-#   -DCDC_DISABLED    remove a porta serial USB (CDC) do core
-#   upload sem o "toque de 1200 bps" (não existe mais porta COM do sketch):
-#   grave pelo bootloader (comando BOOT via HID, ou dois toques de RST no GND).
+# Uses the core, variant and avrdude of the official "Arduino AVR Boards"
+# package (arduino:avr, tested with 1.8.8); this package only changes build options:
+#   -DCDC_DISABLED    removes the USB serial port (CDC) from the core
+#   upload without the "1200-baud touch" (the sketch has no COM port anymore):
+#   flash through the bootloader (BOOT command over HID, or tap RST to GND twice).
 #
-# Instalação: copie a pasta "hidbridge" para <sketchbook>\hardware\
-# (ex.: Documentos\Arduino\hardware\hidbridge\avr\boards.txt) e reinicie a IDE,
-# ou rode tools\build_firmware.py, que usa uma pasta temporária e não mexe na
-# sua instalação.
+# Installation: copy the "hidbridge" folder to <sketchbook>\hardware\
+# (e.g. Documents\Arduino\hardware\hidbridge\avr\boards.txt) and restart the IDE,
+# or run tools\build_firmware.py, which uses a temporary folder and does not
+# touch your installation.
 #
-# A identidade USB efetiva (VID/PID/bcdDevice/strings) vem do UsbIdentity.h de
-# cada sketch. Os valores build.vid/pid/usb_product abaixo apenas repetem o
-# padrão para consistência das ferramentas.
+# The effective USB identity (VID/PID/bcdDevice/strings) comes from each
+# sketch's UsbIdentity.h. The build.vid/pid/usb_product values below only repeat
+# the defaults for consistency with the tools.
+#
+# Board and menu names are shown in the Arduino IDE and are kept in Portuguese,
+# as in the rest of the documentation.
 
 menu.cpu=Processador
 
@@ -45,9 +48,9 @@ promicro.menu.cpu.8MHz=ATmega32U4 (3,3V, 8 MHz)
 promicro.menu.cpu.8MHz.build.f_cpu=8000000L
 
 # -----------------------------------------------------------------------------
-# Firmware serial (COM / CDC ligado) - firmware/src/HIDBridge_CDC (versão 1.2.0).
-# Identidade: 1209:0001 a 16 MHz, 1209:0002 a 8 MHz (o Pro Micro HID Serial
-# identifica a frequência da placa pelo PID).
+# Serial firmware (COM / CDC enabled) - firmware/src/HIDBridge_CDC (version 1.2.0).
+# Identity: 1209:0001 at 16 MHz, 1209:0002 at 8 MHz (Pro Micro HID Serial
+# identifies the board's clock from the PID).
 promicro_cdc.name=HIDBridge - Pro Micro (serial CDC, porta COM)
 
 promicro_cdc.upload.tool=arduino:avrdude

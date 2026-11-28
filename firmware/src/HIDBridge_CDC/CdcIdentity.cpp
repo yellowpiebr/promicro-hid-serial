@@ -1,12 +1,12 @@
 /*
- * CdcIdentity.cpp - ver CdcIdentity.h.
+ * CdcIdentity.cpp - see CdcIdentity.h.
  */
 #include "CdcIdentity.h"
 #include "UsbIdentity.h"
 #include <avr/boot.h>
 
 #ifndef CDC_ENABLED
-#error "Este firmware precisa da porta serial USB (CDC). Use a placa 'HIDBridge - Pro Micro (serial CDC, porta COM)'."
+#error "This firmware needs the USB serial port (CDC). Use the board 'HIDBridge - Pro Micro (serial CDC, porta COM)'."
 #endif
 
 static const char _strManufacturer[] PROGMEM = HB_USB_MANUFACTURER;
@@ -20,7 +20,7 @@ CdcIdentity_::CdcIdentity_() : PluggableUSBModule(0, 0, _epType), _serialReady(f
 }
 
 void CdcIdentity_::buildSerial() {
-  // Chamado com interrupções desligadas (interrupção USB ou bloco atômico).
+  // Called with interrupts disabled (USB interrupt or atomic block).
   if (_serialReady) return;
   bool useFixed = true;
 #if HB_USB_SERIAL_FROM_SIGROW
@@ -34,7 +34,7 @@ void CdcIdentity_::buildSerial() {
     _serial[2 * i + 1] = hex[b & 0x0F];
   }
   _serial[20] = 0;
-  useFixed = all00 || allFF;   // chip sem número de série de fábrica
+  useFixed = all00 || allFF;   // chip without a factory serial number
 #endif
   if (useFixed) {
     strncpy_P(_serial, _strSerial, sizeof(_serial) - 1);
@@ -64,12 +64,12 @@ int CdcIdentity_::sendStringDescriptor(const char *s, bool pgm) {
   return 2 + 2 * n;
 }
 
-int CdcIdentity_::getInterface(uint8_t *) { return 0; }   // nenhuma interface própria
+int CdcIdentity_::getInterface(uint8_t *) { return 0; }   // no interface of its own
 
 int CdcIdentity_::getDescriptor(USBSetup &setup) {
   if (setup.bmRequestType != (REQUEST_DEVICETOHOST | REQUEST_STANDARD | REQUEST_DEVICE)) return 0;
   if (setup.wValueH == USB_DEVICE_DESCRIPTOR_TYPE) {
-    // Classe EF/02/01 (Interface Association Descriptor), exigida pela CDC.
+    // Class EF/02/01 (Interface Association Descriptor), required by CDC.
     DeviceDescriptor d = D_DEVICE(0xEF, 0x02, 0x01, 64, HB_USB_VID, HB_USB_PID,
                                   HB_USB_BCD_DEVICE, IMANUFACTURER, IPRODUCT, ISERIAL, 1);
     return USB_SendControl(0, &d, sizeof(d));
@@ -79,7 +79,7 @@ int CdcIdentity_::getDescriptor(USBSetup &setup) {
       case IMANUFACTURER: return sendStringDescriptor(_strManufacturer, true);
       case IPRODUCT:      return sendStringDescriptor(_strProduct, true);
       case ISERIAL:       buildSerial(); return sendStringDescriptor(_serial, false);
-      default:            return 0;  // 0 = idiomas: o core responde
+      default:            return 0;  // 0 = languages: the core answers
     }
   }
   return 0;

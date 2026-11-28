@@ -1,13 +1,13 @@
-"""Mensagens, logs de operação e histórico.
+"""Messages, operation logs and history.
 
-Dois níveis de mensagem:
-  * ``step(msg)``: passo em linguagem simples (mostrado na interface);
-  * ``say(msg)``: detalhe técnico (linha de comando e arquivo de log).
+Two message levels:
+  * ``step(msg)``: a step in plain language (shown in the interface);
+  * ``say(msg)``: a technical detail (command line and log file).
 
-Cada operação (``begin``/``end``) grava um log completo, incluindo a saída do
-avrdude, e acrescenta uma linha ao histórico ``history.jsonl``.
+Each operation (``begin``/``end``) writes a full log, including avrdude's
+output, and appends a line to the ``history.jsonl`` history.
 
-Pasta de dados: %LOCALAPPDATA%\\ProMicroHIDSerial (ou PROMICRO_DATA_DIR).
+Data folder: %LOCALAPPDATA%\\ProMicroHIDSerial (or PROMICRO_DATA_DIR).
 """
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ _say_handler: Callable[[str], None] = lambda m: print(m, flush=True)
 _stage_handler: Callable[[str, str], None] = lambda key, status: None
 _current: Optional[dict] = None
 
-# Etapas de uma gravação, na ordem (a interface mostra cada uma)
+# Stages of a flash operation, in order (the interface shows each one)
 STAGES = [("detect", "Identificar a placa"), ("boot1", "Entrar no modo de gravação"),
           ("backup", "Salvar cópia do programa atual"), ("check", "Conferir a cópia"),
           ("boot2", "Entrar de novo no modo de gravação"), ("write", "Gravar e verificar"),
@@ -53,7 +53,7 @@ def history_file() -> Path:
 def set_handlers(step: Optional[Callable[[str], None]] = None,
                  say: Optional[Callable[[str], None]] = None,
                  stage: Optional[Callable[[str, str], None]] = None) -> None:
-    """Define para onde vão os passos, os detalhes e as etapas (ex.: a interface)."""
+    """Sets where steps, details and stages go (e.g. the interface)."""
     global _step_handler, _say_handler, _stage_handler
     if step is not None:
         _step_handler = step
@@ -64,7 +64,7 @@ def set_handlers(step: Optional[Callable[[str], None]] = None,
 
 
 def stage(key: str, status: str) -> None:
-    """Etapa ``key`` (de STAGES) mudou: 'run', 'ok', 'fail' ou 'skip'."""
+    """Stage ``key`` (from STAGES) changed: 'run', 'ok', 'fail' or 'skip'."""
     _write("etapa", f"{key}={status}")
     _stage_handler(key, status)
 
@@ -89,12 +89,12 @@ def say(msg: str = "") -> None:
 
 
 def detail(msg: str) -> None:
-    """Só no arquivo de log (ex.: saída completa do avrdude)."""
+    """Log file only (e.g. avrdude's full output)."""
     _write("dados", msg)
 
 
 def begin(operation: str) -> Path:
-    """Inicia uma operação; devolve o caminho do arquivo de log."""
+    """Starts an operation; returns the path of its log file."""
     global _current
     stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
     log = logs_dir() / f"{stamp}_{operation.replace(' ', '_')}.log"
@@ -110,14 +110,14 @@ def begin(operation: str) -> Path:
 
 
 def annotate(**kw) -> None:
-    """Acrescenta dados ao registro do histórico da operação atual (ex.: backup)."""
+    """Adds data to the current operation's history entry (e.g. the backup)."""
     with _lock:
         if _current is not None:
             _current["extra"].update(kw)
 
 
 def end(code: int, message: str) -> Optional[dict]:
-    """Encerra a operação atual e grava a linha do histórico."""
+    """Ends the current operation and writes its history line."""
     global _current
     with _lock:
         cur, _current = _current, None
@@ -134,7 +134,7 @@ def end(code: int, message: str) -> Optional[dict]:
 
 
 def read_history(limit: int = 200) -> list[dict]:
-    """Últimas operações, da mais recente para a mais antiga."""
+    """Latest operations, most recent first."""
     f = history_file()
     if not f.exists():
         return []

@@ -1,4 +1,4 @@
-"""Arquivos Intel HEX: leitura estrita, validação de firmware e recorte do bootloader."""
+"""Intel HEX files: strict reading, firmware validation and bootloader trimming."""
 from __future__ import annotations
 
 import hashlib
@@ -11,16 +11,16 @@ from usb_ids import APP_MAX, BOOT_START, FLASH_SIZE
 
 
 class HexError(ValueError):
-    """Arquivo HEX inválido (estrutura, checksum ou endereço)."""
+    """Invalid HEX file (structure, checksum or address)."""
 
 
 def read_hex(path: Path) -> dict[int, int]:
-    """Lê um Intel HEX e devolve {endereço: byte}.
+    """Reads an Intel HEX file and returns {address: byte}.
 
     Raises:
-        HexError: linha sem ':', hexadecimal inválido, tamanho de registro
-            errado, checksum errado, tipo de registro desconhecido, endereço
-            além de 32 KB ou falta do registro de fim de arquivo.
+        HexError: line without ':', invalid hex digits, wrong record length,
+            wrong checksum, unknown record type, address beyond 32 KB or
+            missing end-of-file record.
     """
     path = Path(path)
     try:
@@ -61,7 +61,7 @@ def read_hex(path: Path) -> dict[int, int]:
         elif typ == 0x04:
             base = ((data[0] << 8) | data[1]) << 16
         elif typ in (0x03, 0x05):
-            pass                     # endereço de início: irrelevante para gravação
+            pass                     # start address: irrelevant for flashing
         else:
             raise HexError(f"{path.name}:{n}: tipo de registro 0x{typ:02X} desconhecido")
     if not eof:
@@ -72,7 +72,7 @@ def read_hex(path: Path) -> dict[int, int]:
 
 
 def write_hex(mem: dict[int, int], path: Path) -> None:
-    """Grava {endereço: byte} como Intel HEX (endereços até 64 KB, 16 bytes por linha)."""
+    """Writes {address: byte} as Intel HEX (addresses up to 64 KB, 16 bytes per line)."""
     lines = []
     addrs = sorted(mem)
     i = 0
@@ -92,29 +92,30 @@ def write_hex(mem: dict[int, int], path: Path) -> None:
 
 @dataclass
 class HexReport:
-    """Resultado da validação de um arquivo de firmware."""
+    """Result of validating a firmware file."""
 
     path: Path
     ok: bool
     errors: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
-    app_bytes: int = 0             # bytes de programa (até o último byte diferente de 0xFF)
-    has_boot_region: bool = False  # tem dados em 0x7000+ (serão ignorados)
+    app_bytes: int = 0             # program bytes (up to the last byte that is not 0xFF)
+    has_boot_region: bool = False  # has data at 0x7000+ (will be ignored)
     sha256: str = ""
 
 
 def validate_firmware(path: Path, allow_boot_region: bool = False) -> HexReport:
-    """Valida um arquivo antes de gravar.
+    """Validates a file before flashing.
 
-    Erros (impedem a gravação): HEX inválido, sem dados na área do aplicativo,
-    programa que não começa com a tabela de vetores de um programa AVR
-    (instrução JMP ou RJMP no endereço 0) e, num arquivo de firmware, dados na
-    área do bootloader (0x7000+): significa programa maior que 28 672 bytes ou um
-    arquivo com bootloader, e gravá-lo cortado deixaria o programa incompleto.
+    Errors (they block the write): invalid HEX, no data in the application area,
+    a program that does not start with an AVR vector table (JMP or RJMP at
+    address 0) and, in a firmware file, data in the bootloader area (0x7000+):
+    that means a program larger than 28,672 bytes or a file that includes a
+    bootloader, and writing it truncated would leave the program incomplete.
 
     Args:
-        allow_boot_region: True para backups (leitura da flash inteira, que inclui
-            o bootloader de propósito): essa parte é só ignorada, com aviso.
+        allow_boot_region: True for backups (a read of the whole flash, which
+            includes the bootloader on purpose): that part is only ignored, with a
+            warning.
     """
     path = Path(path)
     rep = HexReport(path, False)
@@ -148,10 +149,10 @@ def validate_firmware(path: Path, allow_boot_region: bool = False) -> HexReport:
 
 
 def app_region_hex(src: Path, boot_start: int = BOOT_START) -> tuple[Path, int]:
-    """Cópia temporária só com a área do aplicativo (< ``boot_start``).
+    """Temporary copy with only the application area (< ``boot_start``).
 
     Returns:
-        (caminho do arquivo temporário, bytes de programa)
+        (path of the temporary file, program bytes)
     """
     mem = read_hex(src)
     app = {a: v for a, v in mem.items() if a < boot_start}

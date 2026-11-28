@@ -1,4 +1,4 @@
-"""Identificação de placa e frequência, protocolo HID e diagnóstico do avrdude."""
+"""Board and clock identification, HID protocol and avrdude diagnosis."""
 import unittest
 
 import fakeboard  # noqa: F401
@@ -26,8 +26,8 @@ class TestFrequency(unittest.TestCase):
     def test_board_ports(self):
         self.assertTrue(usbdetect.is_board_port((0x2341, 0x0036)))
         self.assertTrue(usbdetect.is_board_port((0x1B4F, 0x1234)))
-        self.assertFalse(usbdetect.is_board_port((0x0403, 0x6001)))     # adaptador FTDI
-        self.assertFalse(usbdetect.is_board_port(None))                 # Bluetooth/não USB
+        self.assertFalse(usbdetect.is_board_port((0x0403, 0x6001)))     # FTDI adapter
+        self.assertFalse(usbdetect.is_board_port(None))                 # Bluetooth/not USB
 
 
 class TestHidProtocol(unittest.TestCase):

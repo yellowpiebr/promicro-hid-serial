@@ -21,7 +21,8 @@ The program identifies the board and its clock (16 MHz / 5 V or 8 MHz / 3.3 V),
 flashes the right firmware version. The board's bootloader is never modified.
 
 > The program's interface and the technical documents in `docs/` are in Portuguese.
-> Interface labels are shown below in Portuguese, with a translation.
+> Interface labels are shown below in Portuguese, with a translation. Code comments
+> are in English.
 
 ---
 

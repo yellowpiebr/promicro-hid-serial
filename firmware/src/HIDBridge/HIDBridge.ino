@@ -1,41 +1,41 @@
 /*
- * HIDBridge.ino - firmware de automação de mouse e teclado USB HID
- * Placa: Arduino Pro Micro (ATmega32U4) - também Leonardo/Micro
+ * HIDBridge.ino - USB HID mouse and keyboard automation firmware
+ * Board: Arduino Pro Micro (ATmega32U4) - also Leonardo/Micro
  *
- * Versão 2: comunicação EXCLUSIVAMENTE por USB HID (sem CDC / porta COM).
+ * Version 2: communication EXCLUSIVELY over USB HID (no CDC / COM port).
  *
- *   Interface 0  HID   teclado (biblioteca Keyboard, Report ID 2)
- *   Interface 1  HID   mouse boot, 5 botões + rolagem H/V   (MouseEx)
- *   Interface 2  HID   canal de controle vendor 0xFF00       (HidCtl)
- *                      Feature Report 1 = comando/resposta, Input Report 2 = eventos
- *   (a ordem 1/2 pode trocar entre compilações; o comando USB informa os números)
+ *   Interface 0  HID   keyboard (Keyboard library, Report ID 2)
+ *   Interface 1  HID   boot mouse, 5 buttons + H/V scroll    (MouseEx)
+ *   Interface 2  HID   vendor control channel 0xFF00         (HidCtl)
+ *                      Feature Report 1 = command/response, Input Report 2 = events
+ *   (the order of 1/2 may change between builds; the USB command reports the numbers)
  *
- * Fluxo de um comando (detalhes em docs/PROTOCOL.md e Protocol.h):
- *   1. PC: SET_FEATURE(ID 1) com <cmd, sub, seq, dados, CRC-8>
- *   2. Interrupção USB: valida CRC/versão, deduplica por seq e coloca o
- *      comando na caixa de entrada -> resposta = QUEUED  (o antigo "ACK")
- *   3. loop(): retira o comando -> BUSY, executa, resposta = OK/erro + dados
- *   4. PC: GET_FEATURE(ID 1) até ver o seu seq com status final
+ * Flow of a command (details in docs/PROTOCOL.md and Protocol.h):
+ *   1. PC: SET_FEATURE(ID 1) with <cmd, sub, seq, data, CRC-8>
+ *   2. USB interrupt: checks CRC/version, deduplicates by seq and puts the
+ *      command in the inbox -> response = QUEUED  (the old "ACK")
+ *   3. loop(): takes the command -> BUSY, runs it, response = OK/error + data
+ *   4. PC: GET_FEATURE(ID 1) until it sees its seq with a final status
  *
- * EMERGÊNCIA (CMD_EMERGENCY): tratada já na interrupção USB - aborta o
- * comando em execução, cancela um comando aceito que ainda não começou e
- * pede a liberação de tudo (feita pelo loop/esperas em microssegundos).
+ * EMERGENCY (CMD_EMERGENCY): handled right in the USB interrupt - aborts the
+ * running command, cancels an accepted command that has not started yet and
+ * requests releasing everything (done by the loop/waits within microseconds).
  *
- * Segurança (equivalente à versão serial):
- *   - botão físico opcional entre SAFE_PIN e GND = emergência; mantido =
- *     modo seguro (comandos de mouse/teclado recusados com SAFEMODE);
- *   - HOLD: algo pressionado e nenhum pedido do PC por HOLD ms -> solta tudo;
- *   - LINK: vigia de conexão configurado pelo PC ao conectar; se o PC parar de
- *     se comunicar (programa fechado/travado) -> solta tudo. Substitui a
- *     detecção de DTR da porta serial.
+ * Safety (equivalent to the serial version):
+ *   - optional physical button between SAFE_PIN and GND = emergency; held =
+ *     safe mode (mouse/keyboard commands refused with SAFEMODE);
+ *   - HOLD: something pressed and no request from the PC for HOLD ms -> release all;
+ *   - LINK: connection watchdog set by the PC when it connects; if the PC stops
+ *     talking (program closed/hung) -> release all. Replaces the serial port's
+ *     DTR detection.
  *
- * GRAVAÇÃO: sem CDC não existe o reset automático por 1200 bps. Use o
- * comando BOOT (o Pro Micro HID Serial faz tudo) ou dois toques de RST no
- * GND. O bootloader Caterina continua intacto e aparece como COM por ~8 s.
+ * FLASHING: without CDC there is no automatic 1200-baud reset. Use the BOOT
+ * command (Pro Micro HID Serial does everything) or tap RST to GND twice. The
+ * Caterina bootloader stays intact and shows up as a COM port for ~8 s.
  *
- * Compile com a placa "HIDBridge - Pro Micro (USB HID, sem CDC)" (pasta
- * firmware/src/hardware), que define CDC_DISABLED para o core. O script
- * tools/build_firmware.py faz isso e confere o resultado.
+ * Build with the "HIDBridge - Pro Micro (USB HID, sem CDC)" board (folder
+ * firmware/src/hardware), which defines CDC_DISABLED for the core. The script
+ * tools/build_firmware.py does this and checks the result.
  */
 #include <Keyboard.h>
 #include <avr/wdt.h>
@@ -46,56 +46,56 @@
 #include "HidCtl.h"
 
 #ifdef CDC_ENABLED
-#error "CDC (porta serial USB) esta habilitado. Selecione a placa 'HIDBridge - Pro Micro (USB HID, sem CDC)' - ver docs/FIRMWARE.md."
+#error "CDC (USB serial port) is enabled. Select the board 'HIDBridge - Pro Micro (USB HID, sem CDC)' - see docs/FIRMWARE.md."
 #endif
 
 #define FW_NAME     "HIDBridge"
 #define FW_VERSION  "2.0.0"
 
-#define MAX_HELD    10          // teclas acompanhadas (KEY_DOWN sem KEY_UP)
-#define MAX_COMBO   12          // teclas numa combinação KEY_PRESS
-#define MAX_WAIT_MS 600000UL    // 10 min - maior espera aceita num comando
-#define SAFE_PIN    2           // botão de emergência (opcional) para GND
-#define BOOT_DELAY_MS 250       // tempo para o PC ler o OK antes do reset
+#define MAX_HELD    10          // tracked keys (KEY_DOWN without KEY_UP)
+#define MAX_COMBO   12          // keys in a KEY_PRESS combination
+#define MAX_WAIT_MS 600000UL    // 10 min - longest wait accepted in a command
+#define SAFE_PIN    2           // emergency button (optional) to GND
+#define BOOT_DELAY_MS 250       // time for the PC to read the OK before the reset
 
 #ifdef LED_BUILTIN
 #define BUSY_LED LED_BUILTIN
 #endif
 
-// Estados da caixa de comandos (declarados antes de qualquer função: a IDE
-// do Arduino insere protótipos automáticos antes da primeira função).
+// Command inbox states (declared before any function: the Arduino IDE inserts
+// automatic prototypes before the first function).
 enum DevState : uint8_t { DS_IDLE = 0, DS_QUEUED, DS_BUSY };
 
-// ---------------------------------------------------------------- estado
-// Compartilhado com a interrupção USB (volatile; acesso fora da ISR em
-// ATOMIC_BLOCK quando ocupa mais de um byte).
-static uint8_t inbox[HB_REPORT_LEN];          // comando aceito, ainda não iniciado
-static uint8_t response[HB_REPORT_LEN];       // devolvido no GET_FEATURE
+// ---------------------------------------------------------------- state
+// Shared with the USB interrupt (volatile; accessed outside the ISR in an
+// ATOMIC_BLOCK when wider than one byte).
+static uint8_t inbox[HB_REPORT_LEN];          // accepted command, not started yet
+static uint8_t response[HB_REPORT_LEN];       // returned by GET_FEATURE
 static volatile uint8_t devState = DS_IDLE;
 static volatile uint16_t lastSeq = 0;
 static volatile bool haveLastSeq = false;
-static volatile bool abortFlag = false;       // aborta o comando em execução
-static volatile bool releaseRequest = false;  // soltar tudo assim que possível
+static volatile bool abortFlag = false;       // aborts the running command
+static volatile bool releaseRequest = false;  // release everything as soon as possible
 static volatile uint8_t abortSource = SRC_HOST;
 
-// contadores (diagnóstico: STAT 1)
+// counters (diagnostics: STAT 1)
 static volatile uint16_t cntAbort = 0, cntCrc = 0, cntRejected = 0;
 static uint16_t cntTimeout = 0, cntLink = 0;
 static uint32_t cntCommands = 0;
 
-// configuração
-static unsigned long holdTimeoutMs = 30000UL;  // 0 desativa
-static unsigned long linkTimeoutMs = 0;        // 0 desativa (o PC liga ao conectar)
+// configuration
+static unsigned long holdTimeoutMs = 30000UL;  // 0 disables
+static unsigned long linkTimeoutMs = 0;        // 0 disables (the PC enables it on connect)
 static bool linkLost = false;
 static bool bootPending = false;
 
 static uint8_t heldKeys[MAX_HELD];
 static uint8_t heldCount = 0;
 
-static char outText[HB_DATA_MAX + 1];          // dados de texto do OK
+static char outText[HB_DATA_MAX + 1];          // text data of the OK
 static uint8_t outLen = 0;
 
-// ---------------------------------------------------------------- utilidades
+// ---------------------------------------------------------------- utilities
 
 static inline bool safePinActive() { return digitalRead(SAFE_PIN) == LOW; }
 
@@ -125,7 +125,7 @@ static void removeHeld(uint8_t code) {
   }
 }
 
-/** Solta todas as teclas e botões do mouse. Somente fora da interrupção. */
+/** Releases all keys and mouse buttons. Only outside the interrupt. */
 static void releaseEverything() {
   Keyboard.releaseAll();
   MouseEx.releaseAll();
@@ -138,7 +138,7 @@ static inline uint32_t rd32(const uint8_t *p) {
   return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
 }
 
-/** Monta a resposta (chamar com interrupções desligadas ou dentro da ISR). */
+/** Builds the response (call with interrupts disabled or inside the ISR). */
 static void setResponse(uint8_t cmd, uint8_t sub, uint16_t seq, uint8_t status,
                         const char *data, uint8_t len) {
   memset(response, 0, HB_REPORT_LEN);
@@ -155,7 +155,7 @@ static void setResponse(uint8_t cmd, uint8_t sub, uint16_t seq, uint8_t status,
   response[HB_OFF_CRC] = hbCrc8(response + 1, HB_OFF_CRC - 1);
 }
 
-/** Envia um evento pelo endpoint de interrupção (só fora da ISR). */
+/** Sends an event through the interrupt endpoint (outside the ISR only). */
 static void sendEvent(uint8_t code, uint8_t arg, uint16_t seq, const char *text) {
   uint8_t r[HB_EVENT_LEN];
   memset(r, 0, sizeof(r));
@@ -188,11 +188,11 @@ static void setTextP(const char *pgm) {
   outLen = (uint8_t)strlen(outText);
 }
 
-// ---------------------------------------------------------------- interrupção USB
+// ---------------------------------------------------------------- USB interrupt
 
 /**
- * Feature Report recebido (contexto de interrupção). Equivale ao antigo
- * serviceSerial()+processLine() até o ACK: valida, deduplica e enfileira.
+ * Feature Report received (interrupt context). Equivalent to the old
+ * serviceSerial()+processLine() up to the ACK: validates, deduplicates, queues.
  */
 static void onFeatureSet(const uint8_t *r) {
   if (r[HB_OFF_ID] != HB_FEATURE_ID) return;
@@ -202,7 +202,7 @@ static void onFeatureSet(const uint8_t *r) {
 
   if (hbCrc8(r + 1, HB_OFF_CRC - 1) != r[HB_OFF_CRC]) {
     cntCrc++;
-    // Só informa se estiver ocioso: não pode apagar o estado de um comando ativo.
+    // Report it only when idle: must not overwrite the state of an active command.
     if (devState == DS_IDLE) setResponse(cmd, sub, seq, ST_BADCRC, nullptr, 0);
     return;
   }
@@ -217,7 +217,7 @@ static void onFeatureSet(const uint8_t *r) {
     abortSource = SRC_HOST;
     cntAbort++;
     if (devState == DS_QUEUED) {
-      // Aceito mas ainda não iniciado: cancela sem executar.
+      // Accepted but not started yet: cancel without running it.
       devState = DS_IDLE;
       setResponse(inbox[HB_OFF_CMD], inbox[HB_OFF_SUB], rd16(inbox + HB_OFF_SEQ),
                   ST_ABORTED, nullptr, 0);
@@ -225,11 +225,11 @@ static void onFeatureSet(const uint8_t *r) {
     return;
   }
 
-  // Retransmissão de um comando já aceito/executado: não executa de novo.
+  // Retransmission of a command already accepted/run: do not run it again.
   if (seq != 0 && haveLastSeq && seq == lastSeq) return;
 
   if (devState != DS_IDLE) {
-    cntRejected++;  // o PC é pare-e-espere; isto indica uso indevido
+    cntRejected++;  // the PC is stop-and-wait; this means misuse
     return;
   }
   memcpy(inbox, r, HB_REPORT_LEN);
@@ -241,9 +241,9 @@ static void onFeatureSet(const uint8_t *r) {
   setResponse(cmd, sub, seq, ST_QUEUED, nullptr, 0);
 }
 
-// ---------------------------------------------------------------- emergência / esperas
+// ---------------------------------------------------------------- emergency / waits
 
-/** Executa a liberação pedida pela interrupção (emergência do PC). */
+/** Performs the release requested by the interrupt (emergency from the PC). */
 static void serviceRelease() {
   if (!releaseRequest) return;
   releaseRequest = false;
@@ -251,7 +251,7 @@ static void serviceRelease() {
   sendEvent(EVT_ABORT, abortSource, 0, abortSource == SRC_HOST ? "HOST" : "BUTTON");
 }
 
-/** Emergência local (botão físico). */
+/** Local emergency (physical button). */
 static void emergencyButton() {
   releaseEverything();
   abortFlag = true;
@@ -259,14 +259,14 @@ static void emergencyButton() {
   sendEvent(EVT_ABORT, SRC_BUTTON, 0, "BUTTON");
 }
 
-/** Atende liberações/botão; retorna true se o comando atual deve abortar. */
+/** Handles releases/button; returns true if the current command must abort. */
 static bool checkAbort() {
   serviceRelease();
   if (!abortFlag && safePinActive()) emergencyButton();
   return abortFlag;
 }
 
-/** Espera precisa (micros) sem bloquear a emergência. */
+/** Precise wait (micros) that does not block the emergency. */
 static bool waitMs(unsigned long ms) {
   if (ms > MAX_WAIT_MS) ms = MAX_WAIT_MS;
   unsigned long start = micros();
@@ -277,7 +277,7 @@ static bool waitMs(unsigned long ms) {
   return !checkAbort();
 }
 
-/** Espera até um instante absoluto (micros) - usada em movimentos suaves. */
+/** Waits until an absolute instant (micros) - used for smooth movements. */
 static bool waitUntil(unsigned long startUs, unsigned long offsetUs) {
   while ((unsigned long)(micros() - startUs) < offsetUs) {
     if (checkAbort()) return false;
@@ -291,7 +291,7 @@ static inline int8_t clamp127(long v) {
   return (int8_t)v;
 }
 
-/** Código de tecla válido para Keyboard.press(): 128..255. */
+/** Valid key code for Keyboard.press(): 128..255. */
 static inline bool validKey(uint8_t code) { return code >= 128; }
 
 // ---------------------------------------------------------------- mouse
@@ -311,9 +311,9 @@ static uint8_t doMouseSmooth(long dx, long dy, long dur) {
   if (dur <= 0) return doMouseMove(dx, dy);
   long adx = labs(dx), ady = labs(dy);
   long dist = adx > ady ? adx : ady;
-  long steps = dur / 2;                        // um relatório a cada ~2 ms
-  if (steps > dist) steps = dist;              // não faz sentido > 1 px/passo
-  long minSteps = (dist + 126) / 127;          // limite de 127 px por relatório
+  long steps = dur / 2;                        // one report every ~2 ms
+  if (steps > dist) steps = dist;              // no point in > 1 px/step
+  long minSteps = (dist + 126) / 127;          // limit of 127 px per report
   if (steps < minSteps) steps = minSteps;
   if (steps < 1) steps = 1;
   long sentX = 0, sentY = 0;
@@ -327,7 +327,7 @@ static uint8_t doMouseSmooth(long dx, long dy, long dur) {
     sentY += clamp127(ty - sentY);
     if (!waitUntil(start, (unsigned long)((durUs / steps) * i))) return ST_ABORTED;
   }
-  return doMouseMove(dx - sentX, dy - sentY);  // corrige resto de arredondamento
+  return doMouseMove(dx - sentX, dy - sentY);  // fixes the rounding remainder
 }
 
 static uint8_t doScroll(long v, long h, long gap) {
@@ -353,7 +353,7 @@ static uint8_t doClick(uint8_t mask, long n, unsigned long interval, unsigned lo
   return ST_OK;
 }
 
-// ---------------------------------------------------------------- teclado
+// ---------------------------------------------------------------- keyboard
 
 static uint8_t doKeyCombo(unsigned long hold, const uint8_t *codes, uint8_t n) {
   uint8_t pressed[MAX_COMBO];
@@ -372,7 +372,7 @@ static uint8_t doKeyCombo(unsigned long hold, const uint8_t *codes, uint8_t n) {
   return r;
 }
 
-/** Digitação: pares (modificadores, uso HID); mapeamento de layout feito no PC. */
+/** Typing: (modifiers, HID usage) pairs; layout mapping is done on the PC. */
 static uint8_t doType(unsigned long pressMs, unsigned long gapMs, const uint8_t *pairs, uint8_t n) {
   for (uint8_t i = 0; i < n; i++)
     if (pairs[2 * i + 1] > 0x77) return ST_BADARGS;
@@ -391,7 +391,7 @@ static uint8_t doType(unsigned long pressMs, unsigned long gapMs, const uint8_t 
   return ST_OK;
 }
 
-// ---------------------------------------------------------------- comandos
+// ---------------------------------------------------------------- commands
 
 static const char TXT_VERSION[] PROGMEM = FW_NAME " " FW_VERSION " proto=2";
 static const char TXT_PONG[] PROGMEM = "PONG";
@@ -418,7 +418,7 @@ static uint8_t cmdStat(uint8_t sub) {
 static uint8_t cmdUsb(uint8_t sub) {
   switch (sub) {
     case 0:
-      // if=<mouse>,<controle>  ep=<endpoint IN do controle>
+      // if=<mouse>,<control>  ep=<control IN endpoint>
       setText("vid=%04X pid=%04X bcd=%04X cfg=%u if=%u,%u ep=%u", HB_USB_VID, HB_USB_PID,
               HB_USB_BCD_DEVICE, HidCtl_::configuration(), MouseEx.interfaceNumber(),
               HidCtl.interfaceNumber(), HidCtl.endpointNumber());
@@ -432,9 +432,9 @@ static uint8_t cmdUsb(uint8_t sub) {
 
 static uint8_t cmdReset(uint8_t sub) {
   switch (sub) {
-    case 0: releaseEverything(); return ST_OK;                     // antigo RA
-    case 1: Keyboard.releaseAll(); heldCount = 0; return ST_OK;    // antigo KR
-    case 2:                                                        // estado lógico completo
+    case 0: releaseEverything(); return ST_OK;                     // old RA
+    case 1: Keyboard.releaseAll(); heldCount = 0; return ST_OK;    // old KR
+    case 2:                                                        // full logical state
       releaseEverything();
       holdTimeoutMs = 30000UL;
       linkTimeoutMs = 0;
@@ -518,7 +518,7 @@ static uint8_t cmdMouse(uint8_t sub, const uint8_t *d, uint8_t n) {
   return ST_UNKNOWN;
 }
 
-/** Executa um comando retirado da caixa de entrada. */
+/** Runs a command taken from the inbox. */
 static uint8_t execute(uint8_t cmd, uint8_t sub, const uint8_t *d, uint8_t n) {
   outLen = 0;
   if ((cmd == CMD_KEY || cmd == CMD_MOUSE) && safePinActive()) {
@@ -543,14 +543,14 @@ static uint8_t execute(uint8_t cmd, uint8_t sub, const uint8_t *d, uint8_t n) {
 }
 
 /**
- * Reinicia no bootloader Caterina (mesmo mecanismo do reset por 1200 bps do
- * core: chave mágica na RAM + reset por watchdog). O bootloader fica ~8 s
- * ativo como porta COM própria para o avrdude.
+ * Restarts into the Caterina bootloader (same mechanism as the core's 1200-baud
+ * reset: magic key in RAM + watchdog reset). The bootloader stays active for
+ * ~8 s as its own COM port for avrdude.
  */
 static void enterBootloader() {
   releaseEverything();
   delay(20);
-  UDCON |= (1 << DETACH);                 // desconecta do barramento USB
+  UDCON |= (1 << DETACH);                 // detach from the USB bus
   uint16_t pos = MAGIC_KEY_POS;
 #if MAGIC_KEY_POS != (RAMEND - 1)
   if (pgm_read_word(FLASHEND - 1) == NEW_LUFA_SIGNATURE) pos = RAMEND - 1;
@@ -562,20 +562,20 @@ static void enterBootloader() {
   }
 }
 
-/** Retira e executa o próximo comando, se houver. */
+/** Takes and runs the next command, if any. */
 static void runPending() {
   uint8_t cmdBuf[HB_REPORT_LEN];
   bool have = false;
   ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
     if (devState == DS_QUEUED) {
       memcpy(cmdBuf, inbox, HB_REPORT_LEN);
-      abortFlag = false;                  // emergência a partir daqui aborta este comando
+      abortFlag = false;                  // from here on, an emergency aborts this command
       devState = DS_BUSY;
       setResponse(cmdBuf[HB_OFF_CMD], cmdBuf[HB_OFF_SUB], rd16(cmdBuf + HB_OFF_SEQ),
                   ST_BUSY, nullptr, 0);
       have = true;
     } else {
-      abortFlag = false;                  // emergência recebida em repouso
+      abortFlag = false;                  // emergency received while idle
     }
   }
   if (!have) return;
@@ -618,13 +618,13 @@ void loop() {
   runPending();
 
   if (bootPending) {
-    // deixa o PC ler o OK do comando BOOT antes de sair do barramento
+    // let the PC read the BOOT command's OK before leaving the bus
     unsigned long t0 = millis();
     while (millis() - t0 < BOOT_DELAY_MS) serviceRelease();
     enterBootloader();
   }
 
-  // botão físico de emergência em repouso
+  // physical emergency button while idle
   static bool safeWas = false;
   bool safeNow = safePinActive();
   if (safeNow && !safeWas) emergencyButton();
@@ -633,7 +633,7 @@ void loop() {
   unsigned long now = millis();
   unsigned long silent = now - HidCtl.lastActivityMs();
 
-  // auto-liberação: algo pressionado e o PC em silêncio por HOLD ms
+  // auto-release: something pressed and the PC silent for HOLD ms
   bool anyHeld = heldCount > 0 || MouseEx.buttons() != 0;
   if (anyHeld && holdTimeoutMs > 0 && silent > holdTimeoutMs) {
     releaseEverything();
@@ -641,7 +641,7 @@ void loop() {
     sendEvent(EVT_TIMEOUT, 0, 0, "released");
   }
 
-  // vigia de conexão: o PC parou de se comunicar (programa fechado/travado)
+  // connection watchdog: the PC stopped talking (program closed/hung)
   if (linkTimeoutMs > 0) {
     if (silent > linkTimeoutMs) {
       if (!linkLost) {

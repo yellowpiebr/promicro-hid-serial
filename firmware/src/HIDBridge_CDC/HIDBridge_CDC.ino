@@ -1,45 +1,45 @@
 /*
- * HIDBridge_CDC.ino - firmware 1.2.0 (protocolo serial, COM via USB CDC)
- * Placas: Arduino Pro Micro (16 MHz 5 V ou 8 MHz 3,3 V), Leonardo, Micro
+ * HIDBridge_CDC.ino - firmware 1.2.0 (serial protocol, COM port over USB CDC)
+ * Boards: Arduino Pro Micro (16 MHz 5 V or 8 MHz 3.3 V), Leonardo, Micro
  *
- * Modo Serial do Pro Micro HID Serial, para 16 e 8 MHz a partir deste fonte.
- * Histórico:
- *   1.0.1  versão serial antes da migração para USB HID;
- *   1.1.0  1.0.1 + comando USB + identidade USB própria (bcdDevice 0x0110 e
- *          número de série do chip) via patch no core. O fonte se perdeu; só
- *          existe o binário (firmware/legacy);
- *   1.2.0  reconstrução do 1.1.0 a partir do 1.0.1, sem patch no core
- *          (módulo CdcIdentity), bcdDevice 0x0120.
+ * Serial mode of Pro Micro HID Serial, for 16 and 8 MHz from this source.
+ * History:
+ *   1.0.1  serial version before the migration to USB HID;
+ *   1.1.0  1.0.1 + USB command + its own USB identity (bcdDevice 0x0110 and
+ *          the chip's serial number) through a core patch. The source was
+ *          lost; only the binary exists (firmware/legacy);
+ *   1.2.0  rebuild of 1.1.0 from 1.0.1, without a core patch (CdcIdentity
+ *          module), bcdDevice 0x0120.
  *
- * O PC envia comandos de texto pela serial USB (CDC). O firmware responde:
- *   ACK <id>                    comando recebido e válido (antes de executar)
- *   OK <id> [dados]             executado com sucesso
- *   ERR <id> <CODIGO> [texto]   falhou (não executado ou abortado)
- *   NAK <id>                    linha corrompida (checksum) -> PC retransmite
- *   EVT <tipo> [dados]          eventos espontâneos (READY, ABORT, TIMEOUT...)
+ * The PC sends text commands over the USB serial port (CDC). The firmware answers:
+ *   ACK <id>                    command received and valid (before running)
+ *   OK <id> [data]              run successfully
+ *   ERR <id> <CODE> [text]      failed (not run or aborted)
+ *   NAK <id>                    corrupted line (checksum) -> PC retransmits
+ *   EVT <type> [data]           spontaneous events (READY, ABORT, TIMEOUT...)
  *
- * Formato da linha recebida:   <id> <CMD> [args...]*<XX>\n
- *   <XX> = XOR (hex, 2 dígitos) de todos os bytes antes do '*'.
- *   O sufixo "*XX" é opcional (facilita testes no Monitor Serial).
- *   id = 0 desativa a deduplicação (uso manual).
+ * Format of a received line:   <id> <CMD> [args...]*<XX>\n
+ *   <XX> = XOR (hex, 2 digits) of all bytes before the '*'.
+ *   The "*XX" suffix is optional (makes testing in the Serial Monitor easier).
+ *   id = 0 disables deduplication (manual use).
  *
- * Byte especial '!' (fora de uma linha ou durante uma execução):
- *   PARADA DE EMERGÊNCIA -> solta tudo imediatamente e aborta o comando atual.
- *   Uma linha recebida antes do '!' e ainda não executada é cancelada (1.0.1).
+ * Special byte '!' (outside a line or while a command runs):
+ *   EMERGENCY STOP -> releases everything at once and aborts the current command.
+ *   A line received before the '!' and not run yet is cancelled (1.0.1).
  *
- * Comandos:
+ * Commands:
  *   PING | INFO | USB | STAT | CFG HOLD <ms> | RA | KR
- *   (USB -> "OK <id> 1209:0001 rev=0120 sn=<número de série>")
- *   MD <btn> | MU <btn> | MC <btn> <n> <intervalo> <hold>
- *   MM <dx> <dy> | MS <dx> <dy> <duracao> | MW <v> <h> [gap]
+ *   (USB -> "OK <id> 1209:0001 rev=0120 sn=<serial number>")
+ *   MD <btn> | MU <btn> | MC <btn> <n> <interval> <hold>
+ *   MM <dx> <dy> | MS <dx> <dy> <duration> | MW <v> <h> [gap]
  *   KD <code> | KU <code> | KP <hold> <code...> | KT <press> <gap> <hex>
  *
- * Segurança: botão opcional no pino 2 (GND = emergência / modo seguro);
- * auto-liberação após HOLD ms sem comunicação; solta tudo se o PC fechar a
- * porta (DTR baixo).
+ * Safety: optional button on pin 2 (GND = emergency / safe mode); auto-release
+ * after HOLD ms without communication; releases everything if the PC closes
+ * the port (DTR low).
  *
- * Compile com a placa "HIDBridge - Pro Micro (serial CDC, porta COM)" (pasta
- * firmware/src/hardware); o script tools/build_firmware.py faz isso.
+ * Build with the "HIDBridge - Pro Micro (serial CDC, porta COM)" board (folder
+ * firmware/src/hardware); the script tools/build_firmware.py does this.
  */
 #include <Keyboard.h>
 #include "MouseEx.h"
@@ -50,45 +50,45 @@
 #define FW_VERSION  "1.2.0"
 #define PROTO_VER   1
 
-#define LINE_MAX    200     // tamanho máximo de uma linha de comando
+#define LINE_MAX    200     // maximum length of a command line
 #define MAX_ARGS    12
-#define MAX_HELD    10      // teclas acompanhadas (KD sem KU)
-#define MAX_WAIT_MS 600000UL  // 10 min - maior espera aceita em um comando
-#define SAFE_PIN    2       // botão de emergência (opcional) para GND
+#define MAX_HELD    10      // tracked keys (KD without KU)
+#define MAX_WAIT_MS 600000UL  // 10 min - longest wait accepted in a command
+#define SAFE_PIN    2       // emergency button (optional) to GND
 
 #ifdef LED_BUILTIN
 #define BUSY_LED LED_BUILTIN
 #endif
 
-// Resultado de um comando. Declarado antes de qualquer função: a IDE do
-// Arduino insere protótipos automáticos antes da primeira função do .ino.
+// Result of a command. Declared before any function: the Arduino IDE inserts
+// automatic prototypes before the first function of the .ino.
 enum Result : uint8_t {
   R_OK = 0, R_BADARGS, R_UNKNOWN, R_ABORTED, R_SAFEMODE, R_KEYFULL
 };
 
-// ---------------------------------------------------------------- estado
+// ---------------------------------------------------------------- state
 static char lineBuf[LINE_MAX + 1];
 static uint8_t lineLen = 0;
 static bool lineOverflow = false;
 static bool lineReady = false;
-static bool cancelLine = false;       // '!' chegou depois de uma linha ainda não executada
+static bool cancelLine = false;       // '!' arrived after a line that has not run yet
 
-static bool abortFlag = false;        // emergência durante a execução
-static long lastId = -1;              // último id executado (deduplicação)
-static char lastResp[72];             // resposta guardada do último id
-static unsigned long lastRxMs = 0;    // último byte recebido
+static bool abortFlag = false;        // emergency while running
+static long lastId = -1;              // last id run (deduplication)
+static char lastResp[72];             // stored response of the last id
+static unsigned long lastRxMs = 0;    // last byte received
 static unsigned long holdTimeoutMs = 30000UL;
-static bool hostOpen = false;         // DTR ativo
+static bool hostOpen = false;         // DTR active
 static unsigned long lastDtrCheck = 0;
 
 static uint8_t heldKeys[MAX_HELD];
 static uint8_t heldCount = 0;
 
-static char respBuf[72];              // resposta em construção
+static char respBuf[72];              // response being built
 
-// ---------------------------------------------------------------- utilidades
+// ---------------------------------------------------------------- utilities
 
-/** Retorna true se o botão físico de emergência estiver pressionado. */
+/** Returns true if the physical emergency button is pressed. */
 static inline bool safePinActive() { return digitalRead(SAFE_PIN) == LOW; }
 
 static void setBusy(bool on) {
@@ -117,14 +117,14 @@ static void removeHeld(uint8_t code) {
   }
 }
 
-/** Solta todas as teclas e botões do mouse. */
+/** Releases all keys and mouse buttons. */
 static void releaseEverything() {
   Keyboard.releaseAll();
   MouseEx.releaseAll();
   heldCount = 0;
 }
 
-/** Parada de emergência: solta tudo e sinaliza o comando em execução. */
+/** Emergency stop: releases everything and flags the running command. */
 static void emergency(const char *source) {
   releaseEverything();
   abortFlag = true;
@@ -133,9 +133,9 @@ static void emergency(const char *source) {
 }
 
 /**
- * Lê os bytes disponíveis da serial, montando a próxima linha.
- * Processa '!' imediatamente (emergência). Pode ser chamada durante a
- * execução de um comando: assim a emergência é atendida em < 1 ms.
+ * Reads the available serial bytes, building the next line.
+ * Handles '!' immediately (emergency). Can be called while a command runs:
+ * that way the emergency is served in < 1 ms.
  */
 static void serviceSerial() {
   while (Serial.available()) {
@@ -144,12 +144,12 @@ static void serviceSerial() {
       Serial.read();
       lastRxMs = millis();
       emergency("HOST");
-      // O PC escreveu uma linha (completa ou parcial) antes do '!': ela ainda
-      // não começou a executar e é cancelada (responde ERR <id> ABORTED).
+      // The PC wrote a line (complete or partial) before the '!': it has not
+      // started running yet and is cancelled (answers ERR <id> ABORTED).
       if (lineLen > 0 || lineReady) cancelLine = true;
       continue;
     }
-    if (lineReady) break;  // a próxima linha espera o loop principal
+    if (lineReady) break;  // the next line waits for the main loop
     Serial.read();
     lastRxMs = millis();
     if (c == '\r') continue;
@@ -162,7 +162,7 @@ static void serviceSerial() {
   }
 }
 
-/** Verifica o botão físico; retorna true se for preciso abortar. */
+/** Checks the physical button; returns true if the command must abort. */
 static bool checkAbort() {
   serviceSerial();
   if (!abortFlag && safePinActive()) emergency("BUTTON");
@@ -170,8 +170,8 @@ static bool checkAbort() {
 }
 
 /**
- * Espera precisa (micros) sem bloquear a emergência.
- * Retorna false se a espera foi interrompida por uma parada.
+ * Precise wait (micros) that does not block the emergency.
+ * Returns false if the wait was interrupted by a stop.
  */
 static bool waitMs(unsigned long ms) {
   if (ms > MAX_WAIT_MS) ms = MAX_WAIT_MS;
@@ -183,7 +183,7 @@ static bool waitMs(unsigned long ms) {
   return !checkAbort();
 }
 
-/** Espera até um instante absoluto (micros) - usada em movimentos suaves. */
+/** Waits until an absolute instant (micros) - used for smooth movements. */
 static bool waitUntil(unsigned long startUs, unsigned long offsetUs) {
   while ((unsigned long)(micros() - startUs) < offsetUs) {
     if (checkAbort()) return false;
@@ -204,7 +204,7 @@ static int hexVal(char c) {
   return -1;
 }
 
-/** Converte "L", "R", "M", "B4", "B5" ou número em máscara de botões. */
+/** Converts "L", "R", "M", "B4", "B5" or a number into a button mask. */
 static uint8_t parseButton(const char *s) {
   if (!s) return 0;
   if (!strcmp(s, "L")) return MOUSEEX_LEFT;
@@ -217,10 +217,10 @@ static uint8_t parseButton(const char *s) {
   return (uint8_t)v;
 }
 
-/** Código de tecla válido para Keyboard.press(): 128..255. */
+/** Valid key code for Keyboard.press(): 128..255. */
 static bool validKey(long code) { return code >= 128 && code <= 255; }
 
-// ---------------------------------------------------------------- resultado
+// ---------------------------------------------------------------- result
 static const char *resultCode(Result r) {
   switch (r) {
     case R_BADARGS:  return "BADARGS";
@@ -232,11 +232,11 @@ static const char *resultCode(Result r) {
   }
 }
 
-static char okData[48];  // dados opcionais anexados ao OK
+static char okData[48];  // optional data appended to the OK
 
 // ---------------------------------------------------------------- mouse
 
-/** Movimento relativo de qualquer tamanho, dividido em passos de ±127. */
+/** Relative movement of any size, split into steps of ±127. */
 static Result doMouseMove(long dx, long dy) {
   while (dx != 0 || dy != 0) {
     int8_t sx = clamp127(dx), sy = clamp127(dy);
@@ -248,14 +248,14 @@ static Result doMouseMove(long dx, long dy) {
   return R_OK;
 }
 
-/** Movimento linear suave de (dx,dy) em 'dur' ms, com agenda absoluta. */
+/** Smooth linear movement of (dx,dy) over 'dur' ms, with an absolute schedule. */
 static Result doMouseSmooth(long dx, long dy, long dur) {
   if (dur <= 0) return doMouseMove(dx, dy);
   long adx = labs(dx), ady = labs(dy);
   long dist = adx > ady ? adx : ady;
-  long steps = dur / 2;                        // um relatório a cada ~2 ms
-  if (steps > dist) steps = dist;              // não faz sentido > 1 px/passo
-  long minSteps = (dist + 126) / 127;          // limite de 127 px por relatório
+  long steps = dur / 2;                        // one report every ~2 ms
+  if (steps > dist) steps = dist;              // no point in > 1 px/step
+  long minSteps = (dist + 126) / 127;          // limit of 127 px per report
   if (steps < minSteps) steps = minSteps;
   if (steps < 1) steps = 1;
   long sentX = 0, sentY = 0;
@@ -269,10 +269,10 @@ static Result doMouseSmooth(long dx, long dy, long dur) {
     sentY += clamp127(ty - sentY);
     if (!waitUntil(start, (unsigned long)((durUs / steps) * i))) return R_ABORTED;
   }
-  return doMouseMove(dx - sentX, dy - sentY);  // corrige resto de arredondamento
+  return doMouseMove(dx - sentX, dy - sentY);  // fixes the rounding remainder
 }
 
-/** Rolagem: um "clique" de roda por relatório, com 'gap' ms entre eles. */
+/** Scroll: one wheel "click" per report, with 'gap' ms between them. */
 static Result doScroll(long v, long h, long gap) {
   while (v != 0 || h != 0) {
     int8_t sv = v > 0 ? 1 : (v < 0 ? -1 : 0);
@@ -285,7 +285,7 @@ static Result doScroll(long v, long h, long gap) {
   return R_OK;
 }
 
-/** Cliques: n vezes, segurando 'hold' ms, com 'interval' ms entre cliques. */
+/** Clicks: n times, holding 'hold' ms, with 'interval' ms between clicks. */
 static Result doClick(uint8_t mask, long n, long interval, long hold) {
   for (long i = 0; i < n; i++) {
     MouseEx.press(mask);
@@ -297,9 +297,9 @@ static Result doClick(uint8_t mask, long n, long interval, long hold) {
   return R_OK;
 }
 
-// ---------------------------------------------------------------- teclado
+// ---------------------------------------------------------------- keyboard
 
-/** Pressiona as teclas na ordem, segura 'hold' ms e solta na ordem inversa. */
+/** Presses the keys in order, holds 'hold' ms and releases them in reverse order. */
 static Result doKeyCombo(long hold, char **codes, uint8_t n) {
   uint8_t pressed[MAX_ARGS];
   uint8_t np = 0;
@@ -319,9 +319,9 @@ static Result doKeyCombo(long hold, char **codes, uint8_t n) {
 }
 
 /**
- * Digitação: 'hex' contém pares MMUU (modificadores + uso HID) por tecla.
- * O mapeamento de caracteres (ABNT2/US, acentos com teclas mortas) é feito
- * no PC; aqui só se reproduzem os toques com tempos exatos.
+ * Typing: 'hex' holds MMUU pairs (modifiers + HID usage) per key.
+ * Character mapping (ABNT2/US, accents with dead keys) is done on the PC;
+ * here the keystrokes are only replayed with exact timing.
  */
 static Result doType(long pressMs, long gapMs, const char *hex) {
   size_t len = strlen(hex);
@@ -345,13 +345,13 @@ static Result doType(long pressMs, long gapMs, const char *hex) {
   return R_OK;
 }
 
-// ---------------------------------------------------------------- despacho
+// ---------------------------------------------------------------- dispatch
 
 static bool isHidCommand(const char *cmd) {
   return cmd[0] == 'M' || cmd[0] == 'K';
 }
 
-/** Executa um comando já separado em argumentos. */
+/** Runs a command already split into arguments. */
 static Result execute(const char *cmd, char **a, uint8_t n) {
   okData[0] = 0;
 
@@ -426,7 +426,7 @@ static Result execute(const char *cmd, char **a, uint8_t n) {
     return doScroll(v, h, gap);
   }
 
-  // ---- teclado
+  // ---- keyboard
   if (!strcmp(cmd, "KD") || !strcmp(cmd, "KU")) {
     if (n != 1) return R_BADARGS;
     long c = atol(a[0]);
@@ -455,7 +455,7 @@ static Result execute(const char *cmd, char **a, uint8_t n) {
   return R_UNKNOWN;
 }
 
-/** Valida checksum, separa argumentos, responde ACK/OK/ERR. */
+/** Checks the checksum, splits arguments, answers ACK/OK/ERR. */
 static void processLine() {
   lineBuf[lineLen] = 0;
   bool overflow = lineOverflow;
@@ -472,7 +472,7 @@ static void processLine() {
     return;
   }
 
-  // checksum opcional "*XX"
+  // optional "*XX" checksum
   char *star = strrchr(line, '*');
   if (star) {
     uint8_t cs = 0;
@@ -487,7 +487,7 @@ static void processLine() {
     }
   }
 
-  // separa tokens
+  // split tokens
   char *tok[MAX_ARGS + 2];
   uint8_t nt = 0;
   char *p = strtok(line, " ");
@@ -503,7 +503,7 @@ static void processLine() {
   char *cmd = tok[1];
   for (char *c = cmd; *c; c++) *c = toupper(*c);
 
-  // emergência recebida depois desta linha e antes de ela executar
+  // emergency received after this line and before it ran
   if (cancel) {
     Serial.print(F("ACK "));
     Serial.println(id);
@@ -513,7 +513,7 @@ static void processLine() {
     return;
   }
 
-  // retransmissão de um comando já executado: devolve a resposta guardada
+  // retransmission of a command already run: return the stored response
   if (id != 0 && id == lastId) {
     Serial.print(F("ACK "));
     Serial.println(id);
@@ -563,26 +563,26 @@ void setup() {
 
 void loop() {
   serviceSerial();
-  if (abortFlag) abortFlag = false;  // emergência recebida em repouso
+  if (abortFlag) abortFlag = false;  // emergency received while idle
   if (lineReady) processLine();
 
   unsigned long now = millis();
 
-  // botão físico de emergência em repouso
+  // physical emergency button while idle
   static bool safeWas = false;
   bool safeNow = safePinActive();
   if (safeNow && !safeWas) emergency("BUTTON");
   safeWas = safeNow;
   abortFlag = false;
 
-  // auto-liberação: algo pressionado e o PC ficou em silêncio
+  // auto-release: something pressed and the PC went silent
   bool anyHeld = heldCount > 0 || MouseEx.buttons() != 0;
   if (anyHeld && holdTimeoutMs > 0 && (now - lastRxMs) > holdTimeoutMs) {
     releaseEverything();
     Serial.println(F("EVT TIMEOUT released"));
   }
 
-  // PC fechou a porta? (operator bool tem delay(10): checa só a cada 500 ms)
+  // did the PC close the port? (operator bool has a delay(10): check only every 500 ms)
   if (now - lastDtrCheck > 500) {
     lastDtrCheck = now;
     bool open = (bool)Serial;

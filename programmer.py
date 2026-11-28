@@ -1,7 +1,7 @@
-"""Execução do avrdude: tempo limite, cancelamento controlado e diagnóstico.
+"""Running avrdude: timeout, controlled cancellation and diagnosis.
 
-O avrdude é o do pacote "Arduino AVR Boards" (ou o embutido no .exe). Toda a
-saída dele vai para o log da operação.
+avrdude is the one from the "Arduino AVR Boards" package (or the one bundled in
+the .exe). All of its output goes to the operation log.
 """
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ from usb_ids import SIGNATURE
 from usbdetect import NO_WINDOW
 
 BASE = Path(__file__).resolve().parent
-RES = Path(getattr(sys, "_MEIPASS", BASE))          # .exe: recursos embutidos
+RES = Path(getattr(sys, "_MEIPASS", BASE))          # .exe: bundled resources
 BUNDLED_AVRDUDE = RES / "avrdude" / "avrdude.exe"
 BUNDLED_AVRDUDE_CONF = RES / "avrdude" / "avrdude.conf"
 DEFAULT_TIMEOUT = float(os.environ.get("PROMICRO_AVRDUDE_TIMEOUT", "90"))
@@ -32,7 +32,7 @@ class AvrdudeNotFound(RuntimeError):
 
 
 class CancelToken:
-    """Pedido de cancelamento vindo da interface (seguro entre threads)."""
+    """Cancellation request from the interface (thread-safe)."""
 
     def __init__(self):
         self._ev = threading.Event()
@@ -65,7 +65,7 @@ class AvrResult:
 
 
 def find_avrdude() -> tuple[str, str]:
-    """(avrdude.exe, avrdude.conf): o embutido no .exe, senão o do Arduino IDE."""
+    """(avrdude.exe, avrdude.conf): the one bundled in the .exe, else the Arduino IDE's."""
     if BUNDLED_AVRDUDE.exists() and BUNDLED_AVRDUDE_CONF.exists():
         return str(BUNDLED_AVRDUDE), str(BUNDLED_AVRDUDE_CONF)
     base = Path(os.environ.get("LOCALAPPDATA", "")) / "Arduino15" / "packages" / "arduino" / "tools" / "avrdude"
@@ -79,13 +79,13 @@ def find_avrdude() -> tuple[str, str]:
 
 def run(args: list[str], *, timeout: float = DEFAULT_TIMEOUT, cancel: Optional[CancelToken] = None,
         cancellable: bool = True) -> AvrResult:
-    """Roda o avrdude e devolve código, saída completa e motivo da parada.
+    """Runs avrdude and returns the exit code, the full output and why it stopped.
 
     Args:
-        timeout: segundos até interromper (o processo é encerrado).
-        cancel: token da interface; só é respeitado se ``cancellable``.
-        cancellable: False durante a ESCRITA da flash (interromper no meio deixaria
-            o programa incompleto; o bootloader seria preservado, mas é melhor terminar).
+        timeout: seconds until it is interrupted (the process is killed).
+        cancel: token from the interface; honored only if ``cancellable``.
+        cancellable: False while WRITING the flash (stopping halfway would leave the
+            program incomplete; the bootloader would survive, but it is better to finish).
     """
     oplog.detail("avrdude " + " ".join(args[1:]))
     t0 = time.monotonic()
@@ -120,10 +120,10 @@ def run(args: list[str], *, timeout: float = DEFAULT_TIMEOUT, cancel: Optional[C
 
 
 def diagnose(res: AvrResult, action: str) -> Optional[tuple[int, str]]:
-    """None se deu tudo certo; senão (código, mensagem simples).
+    """None if everything went well; otherwise (code, plain message).
 
-    Códigos: 1 cancelado, 5 falha/verificação, 9 tempo esgotado, 10 chip errado,
-    12 placa desconectada/bootloader saiu.
+    Codes: 1 cancelled, 5 failure/verification, 9 timeout, 10 wrong chip,
+    12 board disconnected/bootloader exited.
     """
     out = res.output.lower()
     if res.cancelled:

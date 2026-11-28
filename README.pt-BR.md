@@ -20,6 +20,9 @@ O programa identifica a placa e a frequência dela (16 MHz / 5 V ou 8 MHz / 3,3 
 **faz um backup do programa atual**, coloca a placa no modo de gravação sozinho e
 grava a versão certa do firmware. O bootloader da placa nunca é alterado.
 
+> A interface do programa e os documentos em `docs/` estão em português. Os
+> comentários do código estão em inglês.
+
 ---
 
 ## Sumário

@@ -1,33 +1,32 @@
 /*
- * MouseEx.h - Mouse USB HID em interface própria (boot mouse), 5 botões,
- *             roda vertical e rolagem horizontal.
+ * MouseEx.h - USB HID mouse on its own interface (boot mouse), 5 buttons,
+ *             vertical wheel and horizontal scroll.
  *
- * O mouse NÃO compartilha a interface HID do teclado. Ele é um módulo
- * PluggableUSB separado, como em mouses comerciais. Desde o firmware 2.0
- * (sem CDC):
+ * The mouse does NOT share the keyboard's HID interface. It is a separate
+ * PluggableUSB module, as in commercial mice. Since firmware 2.0 (no CDC):
  *
- *   Interface 0    HID genérico, Report ID 2 = teclado           [Keyboard]
- *   Interface 1/2  HID Boot Mouse (subclasse 1, protocolo 2)     [MouseEx]
- *                  endpoint IN interrupção, 8 bytes, bInterval 1 ms
- *   Interface 2/1  HID vendor - canal de controle com o PC       [HidCtl]
+ *   Interface 0    generic HID, Report ID 2 = keyboard           [Keyboard]
+ *   Interface 1/2  HID Boot Mouse (subclass 1, protocol 2)       [MouseEx]
+ *                  interrupt IN endpoint, 8 bytes, bInterval 1 ms
+ *   Interface 2/1  vendor HID - control channel with the PC      [HidCtl]
  *
- * Relatório (sem Report ID, 5 bytes) - os 3 primeiros bytes são idênticos ao
- * formato "boot" da especificação HID 1.11 (Apêndice B.2):
- *   [0] botões (bit0=esq, bit1=dir, bit2=meio, bit3=voltar, bit4=avançar)
- *   [1] X   relativo (-127..127)
- *   [2] Y   relativo (-127..127)
- *   [3] roda vertical   (+ = para cima)           (só no protocolo "report")
- *   [4] roda horizontal (+ = para a direita, AC Pan, só no protocolo "report")
+ * Report (no Report ID, 5 bytes) - the first 3 bytes are identical to the
+ * "boot" format of the HID 1.11 specification (Appendix B.2):
+ *   [0] buttons (bit0=left, bit1=right, bit2=middle, bit3=back, bit4=forward)
+ *   [1] relative X (-127..127)
+ *   [2] relative Y (-127..127)
+ *   [3] vertical wheel   (+ = up)                  ("report" protocol only)
+ *   [4] horizontal wheel (+ = right, AC Pan, "report" protocol only)
  *
- * Quando o host seleciona o protocolo boot (BIOS/UEFI) via SET_PROTOCOL(0),
- * só os 3 primeiros bytes são enviados.
+ * When the host selects the boot protocol (BIOS/UEFI) with SET_PROTOCOL(0),
+ * only the first 3 bytes are sent.
  */
 #pragma once
 #include <Arduino.h>
 #include <HID.h>
 
 #if !defined(_USING_HID)
-#error "Placa sem USB nativo. Use Leonardo, Micro ou Pro Micro (ATmega32U4)."
+#error "Board without native USB. Use a Leonardo, Micro or Pro Micro (ATmega32U4)."
 #endif
 
 #define MOUSEEX_LEFT    0x01
@@ -39,26 +38,26 @@
 
 #define MOUSEEX_REPORT_LEN   5
 #define MOUSEEX_BOOT_LEN     3
-#define MOUSEEX_EP_SIZE      8   // wMaxPacketSize anunciado (o relatório tem 5)
-#define MOUSEEX_INTERVAL_MS  1   // bInterval: host consulta a cada 1 ms
+#define MOUSEEX_EP_SIZE      8   // advertised wMaxPacketSize (the report is 5 bytes)
+#define MOUSEEX_INTERVAL_MS  1   // bInterval: the host polls every 1 ms
 
 class MouseEx_ : public PluggableUSBModule {
  public:
   MouseEx_();
   void begin();
-  /** Envia um relatório de movimento/rolagem (valores já limitados a int8). */
+  /** Sends a movement/scroll report (values already limited to int8). */
   void move(int8_t x, int8_t y, int8_t wheel = 0, int8_t pan = 0);
-  /** Pressiona os botões indicados na máscara (mantém os demais). */
+  /** Presses the buttons in the mask (keeps the others). */
   void press(uint8_t mask);
-  /** Solta os botões indicados na máscara. */
+  /** Releases the buttons in the mask. */
   void release(uint8_t mask);
-  /** Solta todos os botões. */
+  /** Releases all buttons. */
   void releaseAll();
-  /** Máscara dos botões atualmente pressionados. */
+  /** Mask of the buttons currently pressed. */
   uint8_t buttons() const { return _buttons; }
-  /** Protocolo pedido pelo host: 0 = boot, 1 = report. */
+  /** Protocol requested by the host: 0 = boot, 1 = report. */
   uint8_t protocol() const { return _protocol; }
-  /** Número da interface USB atribuída pelo PluggableUSB. */
+  /** USB interface number assigned by PluggableUSB. */
   uint8_t interfaceNumber() const { return pluggedInterface; }
 
  protected:

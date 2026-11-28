@@ -1,20 +1,21 @@
-"""Pro Micro HID Serial - coordenação da gravação do Pro Micro (ATmega32U4).
+"""Pro Micro HID Serial - orchestrates flashing the Pro Micro (ATmega32U4).
 
-Fluxo de ``flash`` (cada etapa aparece na interface - ver oplog.STAGES):
-  1. valida o(s) arquivo(s) de firmware e identifica a placa (modo, frequência,
-     número de placas conectadas);
-  2. entra no bootloader Caterina (BOOT via HID, toque de 1200 bps ou reset manual)
-     e confirma a frequência pela identidade do bootloader;
-  3. BACKUP: lê a flash inteira para a pasta de backups e confere a cópia
-     (SHA-256, estrutura, metadados). Se falhar, NADA é gravado;
-  4. o bootloader devolve a placa ao programa antigo (intacto); entra de novo no
-     bootloader e confere que é o mesmo;
-  5. grava só a área do aplicativo (< 0x7000) e exige a verificação do avrdude;
-  6. espera a placa voltar e confirma o modo esperado.
+``flash`` flow (each stage is shown in the interface - see oplog.STAGES):
+  1. validates the firmware file(s) and identifies the board (mode, clock,
+     number of connected boards);
+  2. enters the Caterina bootloader (BOOT over HID, 1200-baud touch or manual
+     reset) and confirms the clock from the bootloader's identity;
+  3. BACKUP: reads the whole flash into the backups folder and checks the copy
+     (SHA-256, structure, metadata). If this fails, NOTHING is written;
+  4. the bootloader returns the board to the old (intact) program; enters the
+     bootloader again and checks that it is the same one;
+  5. writes only the application area (< 0x7000) and requires avrdude's
+     verification;
+  6. waits for the board to come back and confirms the expected mode.
 
-O bootloader e os fusíveis nunca são gravados.
+The bootloader and the fuses are never written.
 
-Este módulo continua exportando os nomes usados pela interface e pelo abridor
+This module still exports the names used by the interface and the launcher
 (detect_board, flash, find_avrdude, app_region_hex, RES, NO_WINDOW...).
 """
 from __future__ import annotations
@@ -39,7 +40,7 @@ FIRMWARE_DIR = RES / "firmware"
 
 SUCCESS = {"hid": "Arduino no modo HID com sucesso!", "cdc": "Arduino no modo Serial com sucesso!"}
 
-# Códigos de resultado (a interface tem um texto para cada um)
+# Result codes (the interface has a message for each one)
 OK, CANCELLED, BAD_FILE, NO_BOOTLOADER, BAD_MHZ, WRITE_FAILED = 0, 1, 2, 3, 4, 5
 WRONG_MODE, MANY_BOARDS, BACKUP_FAILED, TIMED_OUT, WRONG_CHIP = 6, 7, 8, 9, 10
 INCOMPATIBLE, DISCONNECTED, NO_AVRDUDE = 11, 12, 13
@@ -48,7 +49,7 @@ RECOVERY_HINT = ("Para recuperar a placa: marque 'Reset manual', clique em um do
                  "quando pedido, encoste o RST no GND duas vezes. O bootloader nunca é apagado.")
 
 
-# compatibilidade: o nome antigo continua funcionando
+# compatibility: the old name still works
 def say(msg: str = "") -> None:
     oplog.say(msg)
 
@@ -74,7 +75,7 @@ def _cancelled(cancel: Optional[CancelToken]) -> bool:
 
 # =============================================================== bootloader
 def enter_bootloader(state: dict, method: str = "auto") -> bool:
-    """Coloca a placa no bootloader. Retorna False se foi pedido o reset manual."""
+    """Puts the board into the bootloader. Returns False if a manual reset was requested."""
     if state.get("kind") == "bootloader":
         return True
     if method in ("auto", "hid") and state.get("kind") == "hid":
@@ -98,7 +99,7 @@ def enter_bootloader(state: dict, method: str = "auto") -> bool:
 
 def wait_bootloader(before: set[str], timeout: float = 15,
                     cancel: Optional[CancelToken] = None) -> Optional[str]:
-    """Porta do bootloader. Portas novas de identidade desconhecida são ignoradas."""
+    """Bootloader port. New ports with an unknown identity are ignored."""
     end = time.monotonic() + timeout
     while time.monotonic() < end:
         if _cancelled(cancel):
@@ -114,7 +115,7 @@ def wait_bootloader(before: set[str], timeout: float = 15,
 
 
 def wait_board(timeout: float = 15, cancel: Optional[CancelToken] = None) -> dict:
-    """Espera a placa voltar em modo HID ou Serial (fora do bootloader)."""
+    """Waits for the board to come back in HID or Serial mode (out of the bootloader)."""
     end = time.monotonic() + timeout
     st = {"kind": None, "label": "nenhuma placa reconhecida"}
     while time.monotonic() < end:
@@ -130,7 +131,7 @@ def wait_board(timeout: float = 15, cancel: Optional[CancelToken] = None) -> dic
 
 
 def _to_bootloader(state: dict, method: str, cancel: Optional[CancelToken]):
-    """Entra no bootloader: (porta, identidade, código). Código != 0 = falhou."""
+    """Enters the bootloader: (port, identity, code). Code != 0 means it failed."""
     before = active_ports()
     manual = not enter_bootloader(state, method)
     oplog.say("   aguardando o bootloader...")
@@ -146,29 +147,30 @@ def _to_bootloader(state: dict, method: str, cancel: Optional[CancelToken]):
     return port, port_identity(port), OK
 
 
-# =============================================================== gravação
+# =============================================================== flashing
 def flash(hexfile, *, method: str = "auto", dry_run: bool = False, expect: Optional[str] = None,
           mhz: int = 16, backup_first: bool = True, cancel: Optional[CancelToken] = None,
           timeout: Optional[float] = None, restore_check=None, from_backup: bool = False,
           **_ignored) -> int:
-    """Grava um firmware com backup obrigatório antes. Retorna um código (OK = 0).
+    """Flashes a firmware, with a mandatory backup first. Returns a code (OK = 0).
 
     Args:
-        hexfile: arquivo (de ``mhz`` MHz) ou ``{16: arquivo, 8: arquivo}``; a versão é
-            escolhida pela frequência da placa (identidade USB, confirmada pelo bootloader).
-        method: "auto" (BOOT/1200 bps) ou "manual" (reset duplo).
-        dry_run: só identifica e mostra o que faria (não precisa do avrdude).
-        expect: modo esperado depois ("hid", "cdc" ou None).
-        backup_first: salvar e conferir a flash atual antes (padrão: sim).
-        cancel: CancelToken; respeitado até o início da escrita.
-        timeout: segundos máximos para cada execução do avrdude.
-        restore_check: função(estado) -> (erros, avisos), usada na restauração.
+        hexfile: a file (for ``mhz`` MHz) or ``{16: file, 8: file}``; the build is
+            chosen by the board's clock (USB identity, confirmed by the bootloader).
+        method: "auto" (BOOT/1200 baud) or "manual" (double reset).
+        dry_run: only identifies and shows what it would do (no avrdude needed).
+        expect: expected mode afterwards ("hid", "cdc" or None).
+        backup_first: save and check the current flash first (default: yes).
+        cancel: CancelToken; honored until the write starts.
+        timeout: maximum seconds for each avrdude run.
+        restore_check: function(state) -> (errors, warnings), used when restoring.
+        from_backup: the file is a backup (a full flash read, bootloader area allowed).
     """
     timeout = timeout or programmer.DEFAULT_TIMEOUT
     files = ({int(k): Path(v) for k, v in hexfile.items()} if isinstance(hexfile, dict)
              else {mhz: Path(hexfile)})
 
-    # ---- 1. arquivos e placa
+    # ---- 1. files and board
     oplog.stage("detect", "run")
     for p in files.values():
         if not p.exists():
@@ -230,7 +232,7 @@ def flash(hexfile, *, method: str = "auto", dry_run: bool = False, expect: Optio
         oplog.step("Operação cancelada. Nada foi gravado.")
         return CANCELLED
 
-    # ---- 2. bootloader e frequência
+    # ---- 2. bootloader and clock
     oplog.stage("boot1", "run")
     oplog.step("Preparando o Arduino para a gravação...")
     port, ident, rc = _to_bootloader(state, method, cancel)
@@ -244,7 +246,7 @@ def flash(hexfile, *, method: str = "auto", dry_run: bool = False, expect: Optio
                    "proibida por segurança: nada foi alterado.")
         oplog.stage("boot1", "fail")
         return BAD_MHZ
-    final = bl_mhz if bl_mhz is not None else sel      # o bootloader é a palavra final
+    final = bl_mhz if bl_mhz is not None else sel      # the bootloader has the final word
     if final not in files:
         oplog.step(mhz_block_message(final))
         oplog.stage("boot1", "fail")
@@ -257,7 +259,7 @@ def flash(hexfile, *, method: str = "auto", dry_run: bool = False, expect: Optio
     base_cmd = [avrdude, f"-C{conf}", "-patmega32u4", "-cavr109", "-b57600", "-D"]
     blinfo = {"vidpid": f"{ident[0]:04X}:{ident[1]:04X}" if ident else "", "desc": desc, "port": port}
 
-    # ---- 3. backup obrigatório
+    # ---- 3. mandatory backup
     if backup_first:
         oplog.stage("backup", "run")
         oplog.step("Salvando uma cópia do programa atual...")
@@ -273,7 +275,7 @@ def flash(hexfile, *, method: str = "auto", dry_run: bool = False, expect: Optio
             oplog.stage("backup", "fail")
             for p in (bk, bk.with_suffix(".json")):
                 if p.exists() and diag[0] != OK:
-                    p.unlink()          # cópia incompleta não é guardada como backup
+                    p.unlink()          # an incomplete copy is not kept as a backup
             return diag[0] if diag[0] in (CANCELLED, WRONG_CHIP) else BACKUP_FAILED
         oplog.stage("backup", "ok")
         oplog.stage("check", "run")
@@ -291,7 +293,7 @@ def flash(hexfile, *, method: str = "auto", dry_run: bool = False, expect: Optio
         oplog.step(f"Cópia do programa atual salva e conferida ({bk.name}).")
         oplog.stage("check", "ok")
 
-        # ---- 4. bootloader de novo (a leitura devolve a placa ao programa antigo)
+        # ---- 4. bootloader again (the read returns the board to the old program)
         if _cancelled(cancel):
             oplog.step("Operação cancelada depois da cópia. Nada foi gravado.")
             return CANCELLED
@@ -316,7 +318,7 @@ def flash(hexfile, *, method: str = "auto", dry_run: bool = False, expect: Optio
         for key in ("backup", "check", "boot2"):
             oplog.stage(key, "skip")
 
-    # ---- 5. escrita (não cancelável) e verificação
+    # ---- 5. write (not cancellable) and verification
     oplog.stage("write", "run")
     try:
         trimmed, used = app_region_hex(hexsel)
@@ -344,7 +346,7 @@ def flash(hexfile, *, method: str = "auto", dry_run: bool = False, expect: Optio
     oplog.step(f"Gravação concluída e conferida ({res.verified_bytes} bytes verificados).")
     oplog.stage("write", "ok")
 
-    # ---- 6. confirmação do modo
+    # ---- 6. mode confirmation
     oplog.stage("confirm", "run")
     oplog.step("Reiniciando o Arduino...")
     st = wait_board()
@@ -364,10 +366,10 @@ def flash(hexfile, *, method: str = "auto", dry_run: bool = False, expect: Optio
 
 def restore(backup_path: Path, *, method: str = "auto", dry_run: bool = False,
             cancel: Optional[CancelToken] = None, timeout: Optional[float] = None) -> int:
-    """Restaura um backup (com um backup novo do estado atual antes).
+    """Restores a backup (making a new backup of the current state first).
 
-    Confere a integridade e a compatibilidade (frequência, placa) antes de gravar;
-    a área do bootloader contida no backup é ignorada.
+    Checks integrity and compatibility (clock, board) before writing; the
+    bootloader area contained in the backup is ignored.
     """
     chk = backup.verify_backup(Path(backup_path))
     if not chk.ok or not chk.restorable:

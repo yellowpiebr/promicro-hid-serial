@@ -1,14 +1,14 @@
 /*
- * CdcIdentity.h - identidade USB do firmware serial, sem patch no core.
+ * CdcIdentity.h - USB identity of the serial firmware, without a core patch.
  *
- * Módulo PluggableUSB sem interfaces nem endpoints. O core do Arduino AVR
- * (1.8.x) pergunta aos módulos antes de responder um descritor
- * (USB_SendDescriptor -> PluggableUSB().getDescriptor), então este módulo
- * responde o Device Descriptor (com bcdDevice próprio) e as strings
- * fabricante/produto/número de série. As interfaces CDC, teclado e mouse
- * continuam sendo do core, da biblioteca Keyboard e do MouseEx.
+ * PluggableUSB module with no interfaces and no endpoints. The Arduino AVR
+ * core (1.8.x) asks the modules before answering a descriptor request
+ * (USB_SendDescriptor -> PluggableUSB().getDescriptor), so this module answers
+ * the Device Descriptor (with its own bcdDevice) and the manufacturer/product/
+ * serial number strings. The CDC, keyboard and mouse interfaces still belong
+ * to the core, the Keyboard library and MouseEx.
  *
- * Substitui o patch em USBCore.cpp usado pela versão 1.1.0.
+ * Replaces the USBCore.cpp patch used by version 1.1.0.
  */
 #pragma once
 
@@ -18,7 +18,7 @@
 class CdcIdentity_ : public PluggableUSBModule {
  public:
   CdcIdentity_();
-  /** Número de série servido ao PC (20 dígitos hex, ou o valor fixo). */
+  /** Serial number served to the PC (20 hex digits, or the fixed value). */
   const char *serialNumber();
 
  protected:

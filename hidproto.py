@@ -1,12 +1,12 @@
-"""Protocolo de controle do firmware HIDBridge 2.x (versão de protocolo 2).
+"""Control protocol of the HIDBridge 2.x firmware (protocol version 2).
 
-Especificação completa: docs/PROTOCOL.md. Este módulo implementa só o que o
-programa usa (VERSION, USB e BOOT) e NÃO altera o protocolo: o formato é o
-mesmo do firmware e de outros programas clientes.
+Full specification: docs/PROTOCOL.md. This module implements only what the
+program uses (VERSION, USB and BOOT) and does NOT change the protocol: the
+format is the same as in the firmware and other client programs.
 
-Feature Report ID 1, 64 bytes (com o Report ID), nos dois sentidos:
-    [0] ID=1  [1] versão=2  [2] comando  [3] subcomando  [4-5] sequência (LE)
-    [6] status  [7] tamanho dos dados  [8-62] dados  [63] CRC-8 (poli 0x07) de [1..62]
+Feature Report ID 1, 64 bytes (including the Report ID), both directions:
+    [0] ID=1  [1] version=2  [2] command  [3] subcommand  [4-5] sequence (LE)
+    [6] status  [7] data length  [8-62] data  [63] CRC-8 (poly 0x07) of [1..62]
 """
 from __future__ import annotations
 
@@ -32,11 +32,11 @@ STATUS_NAMES = {0x10: "BADARGS", 0x11: "UNKNOWN", 0x12: "ABORTED", 0x13: "SAFEMO
 
 
 class HidProtocolError(Exception):
-    """Falha de comunicação ou status de erro do firmware."""
+    """Communication failure or error status from the firmware."""
 
 
 def crc8(data: bytes) -> int:
-    """CRC-8, polinômio 0x07, valor inicial 0 (CRC-8/SMBUS)."""
+    """CRC-8, polynomial 0x07, initial value 0 (CRC-8/SMBUS)."""
     crc = 0
     for b in data:
         crc ^= b
@@ -46,7 +46,7 @@ def crc8(data: bytes) -> int:
 
 
 def build_request(cmd: int, sub: int = 0, data: bytes = b"", seq: Optional[int] = None) -> tuple[bytes, int]:
-    """Monta o Feature Report de um comando. Devolve (relatório, sequência)."""
+    """Builds the Feature Report for a command. Returns (report, sequence)."""
     if len(data) > DATA_MAX:
         raise ValueError(f"dados demais ({len(data)} > {DATA_MAX})")
     seq = seq if seq is not None else (int.from_bytes(os.urandom(2), "little") or 1)
@@ -58,7 +58,7 @@ def build_request(cmd: int, sub: int = 0, data: bytes = b"", seq: Optional[int] 
 
 
 def parse_response(raw: bytes) -> Optional[dict]:
-    """Interpreta uma resposta; None se o relatório for inválido (tamanho/ID/CRC)."""
+    """Parses a response; None if the report is invalid (length/ID/CRC)."""
     if not raw or len(raw) < REPORT_LEN or raw[0] != REPORT_ID or crc8(raw[1:63]) != raw[63]:
         return None
     return {"version": raw[1], "cmd": raw[2], "sub": raw[3],
@@ -67,11 +67,11 @@ def parse_response(raw: bytes) -> Optional[dict]:
 
 
 def command(path: str, cmd: int, sub: int = 0, data: bytes = b"", timeout: float = 2.0) -> str:
-    """Envia um comando e espera a resposta final. Devolve o texto do OK.
+    """Sends a command and waits for the final response. Returns the OK text.
 
     Raises:
-        HidProtocolError: dispositivo não abriu, SET/GET falhou, status de erro,
-            versão de protocolo diferente ou tempo esgotado.
+        HidProtocolError: the device did not open, SET/GET failed, error status,
+            different protocol version or timeout.
     """
     h = winhid.open_path(path)
     if h is None:
@@ -100,7 +100,7 @@ def command(path: str, cmd: int, sub: int = 0, data: bytes = b"", timeout: float
 
 
 def try_command(path: str, cmd: int, sub: int = 0, data: bytes = b"", timeout: float = 2.0) -> Optional[str]:
-    """Como ``command``, mas devolve None em caso de erro."""
+    """Like ``command``, but returns None on error."""
     try:
         return command(path, cmd, sub, data, timeout)
     except HidProtocolError:

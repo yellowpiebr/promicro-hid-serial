@@ -1,15 +1,16 @@
-"""Pro Micro HID Serial - abre a interface sem janela de console (duplo clique).
+"""Pro Micro HID Serial - opens the interface without a console window (double-click).
 
-Sem console não há onde mostrar erros: eles aparecem numa caixa de mensagem e são
-gravados em "erro.log" na pasta do programa (o arquivo só é criado se houver erro).
+Without a console there is nowhere to show errors: they appear in a message box
+and are written to "erro.log" in the program folder (the file is only created if
+there is an error).
 """
 import os
 import sys
 import traceback
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-# Pasta do programa: a do .exe (empacotado) ou a deste arquivo. No .exe, HERE é a
-# pasta temporária interna, que é apagada ao fechar.
+# Program folder: the .exe's (when packaged) or this file's. In the .exe, HERE is
+# the internal temporary folder, which is deleted on exit.
 APP_DIR = (os.path.dirname(os.path.abspath(sys.executable)) if getattr(sys, "frozen", False)
            else HERE)
 LOG = os.path.join(APP_DIR, "erro.log")
@@ -18,14 +19,14 @@ _VERIFY_OUT = None
 if "--verificar" in sys.argv:
     _i = sys.argv.index("--verificar")
     _name = sys.argv[_i + 1] if _i + 1 < len(sys.argv) else "verificacao.txt"
-    _VERIFY_OUT = os.path.abspath(_name)      # resolvido antes de mudar de pasta
+    _VERIFY_OUT = os.path.abspath(_name)      # resolved before changing folder
 
 os.chdir(HERE)
 sys.path.insert(0, HERE)
 
 
 class _LazyLog:
-    """stderr que só cria o erro.log quando algo é realmente escrito."""
+    """stderr that only creates erro.log when something is actually written."""
 
     def write(self, s):
         if s:
@@ -37,7 +38,7 @@ class _LazyLog:
         pass
 
 
-# pythonw não tem stdout/stderr: qualquer print falharia
+# pythonw has no stdout/stderr: any print would fail
 if sys.stdout is None:
     sys.stdout = open(os.devnull, "w", encoding="utf-8")
 if sys.stderr is None:
@@ -59,7 +60,7 @@ sys.excepthook = _fatal
 
 
 def _verify(out_path: str) -> int:
-    """Autoverificação (para testes): recursos embutidos + simulação das duas ações."""
+    """Self-check (for tests): bundled resources + simulation of both actions."""
     import subprocess
 
     import fwflash

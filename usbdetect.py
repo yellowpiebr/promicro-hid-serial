@@ -1,12 +1,12 @@
-"""Detecção e identificação da placa: modo HID, modo Serial (CDC) ou bootloader.
+"""Board detection and identification: HID mode, Serial (CDC) mode or bootloader.
 
-Fontes de informação (todas do próprio Windows):
-  * coleções HID: API HID (winhid) - VID/PID, strings USB, Usage Page;
-  * portas COM: registro (HARDWARE\\DEVICEMAP\\SERIALCOMM e Enum\\USB);
-  * produto/série no modo Serial: PnP (Get-PnpDevice), só na consulta completa.
+Sources of information (all from Windows itself):
+  * HID collections: HID API (winhid) - VID/PID, USB strings, Usage Page;
+  * COM ports: registry (HARDWARE\\DEVICEMAP\\SERIALCOMM and Enum\\USB);
+  * product/serial number in Serial mode: PnP (Get-PnpDevice), full query only.
 
-A consulta leve (``query=False``) não abre porta COM nem envia comandos, para
-não atrapalhar outro programa conectado à placa.
+The light query (``query=False``) does not open the COM port or send commands,
+so it does not disturb another program connected to the board.
 """
 from __future__ import annotations
 
@@ -22,12 +22,12 @@ from usb_ids import (BOOTLOADERS, COMPATIBLE_VIDS, FIRMWARE_PIDS, FIRMWARE_VID, 
                      VENDOR_USAGE, VENDOR_USAGE_PAGE)
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) if sys.platform == "win32" else 0
-FIRMWARE_MHZ = 16          # suposta se o estado HID vier sem identidade USB
+FIRMWARE_MHZ = 16          # assumed if the HID state comes without a USB identity
 
 
-# =============================================================== processos auxiliares
+# =============================================================== helper processes
 def ps(script: str, timeout: float = 15) -> subprocess.CompletedProcess:
-    """Roda um comando do PowerShell sem janela; nunca levanta exceção."""
+    """Runs a PowerShell command without a window; never raises."""
     try:
         return subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-WindowStyle",
                                "Hidden", "-Command", script], capture_output=True, text=True,
@@ -36,9 +36,9 @@ def ps(script: str, timeout: float = 15) -> subprocess.CompletedProcess:
         return subprocess.CompletedProcess(["powershell"], 1, "", str(exc))
 
 
-# =============================================================== portas COM
+# =============================================================== COM ports
 def active_ports() -> set[str]:
-    """Portas COM presentes agora (HKLM\\HARDWARE\\DEVICEMAP\\SERIALCOMM)."""
+    """COM ports present right now (HKLM\\HARDWARE\\DEVICEMAP\\SERIALCOMM)."""
     import winreg
     out: set[str] = set()
     try:
@@ -57,7 +57,7 @@ def active_ports() -> set[str]:
 
 
 def _usb_enum():
-    """Gera (chave_dispositivo, vid, pid, instância, chave_instância) do registro."""
+    """Yields (device_key, vid, pid, instance, instance_key) from the registry."""
     import winreg
     try:
         usb = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Enum\USB")
@@ -90,7 +90,7 @@ def _usb_enum():
 
 
 def port_identity(com: str) -> Optional[tuple[int, int]]:
-    """VID/PID USB da porta ``com`` (pelo registro Enum\\USB); None se não for USB."""
+    """USB VID/PID of port ``com`` (from the Enum\\USB registry); None if it is not USB."""
     import winreg
     for _dev, vid, pid, inst, dk in _usb_enum():
         try:
@@ -104,7 +104,7 @@ def port_identity(com: str) -> Optional[tuple[int, int]]:
 
 
 def usb_interfaces(vid: int, pid: int) -> list[str]:
-    """Interfaces (MI_xx) registradas para ``vid:pid``."""
+    """Interfaces (MI_xx) registered for ``vid:pid``."""
     found = set()
     for dev, v, p, _inst, _dk in _usb_enum():
         if (v, p) == (vid, pid):
@@ -115,12 +115,12 @@ def usb_interfaces(vid: int, pid: int) -> list[str]:
 
 
 def is_board_port(ident) -> bool:
-    """Porta de bootloader conhecido ou de placa com VID de Arduino/compatível."""
+    """Port of a known bootloader or of a board with an Arduino/compatible VID."""
     return ident in BOOTLOADERS or bool(ident and ident[0] in COMPATIBLE_VIDS)
 
 
 def cdc_firmware_ports() -> list[tuple[str, int, int]]:
-    """Portas COM de firmware (não de bootloader) de placas compatíveis."""
+    """Firmware (not bootloader) COM ports of compatible boards."""
     out = []
     for com in sorted(active_ports()):
         ident = port_identity(com)
@@ -130,7 +130,7 @@ def cdc_firmware_ports() -> list[tuple[str, int, int]]:
 
 
 def cdc_touch_1200(com: str) -> tuple[bool, str]:
-    """Abre e fecha a porta a 1200 bps: o core Arduino reinicia no bootloader."""
+    """Opens and closes the port at 1200 baud: the Arduino core restarts into the bootloader."""
     r = ps(f"$p = New-Object System.IO.Ports.SerialPort '{com}',1200; "
            f"$p.Open(); Start-Sleep -Milliseconds 100; $p.Close()")
     if r.returncode != 0:
@@ -140,7 +140,7 @@ def cdc_touch_1200(com: str) -> tuple[bool, str]:
 
 
 def cdc_query(com: str, lines: list[str], wait_ms: int = 1500) -> list[str]:
-    """Abre a porta a 115200 com DTR, envia ``lines`` e devolve as linhas recebidas."""
+    """Opens the port at 115200 with DTR, sends ``lines`` and returns the lines received."""
     send = "; ".join(f"$p.WriteLine('{x}')" for x in lines)
     r = ps(f"$p = New-Object System.IO.Ports.SerialPort '{com}',115200; "
            f"$p.DtrEnable = $true; $p.RtsEnable = $true; $p.ReadTimeout = 200; "
@@ -152,9 +152,9 @@ def cdc_query(com: str, lines: list[str], wait_ms: int = 1500) -> list[str]:
 
 
 def pnp_usb_info(vid: int, pid: int) -> dict:
-    """Produto e número de série reportados pelo dispositivo composto (PnP).
+    """Product and serial number reported by the composite device (PnP).
 
-    O Windows não expõe o fabricante (iManufacturer) de portas COM pelo PnP.
+    Windows does not expose the manufacturer (iManufacturer) of COM ports through PnP.
     """
     r = ps("Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | "
            f"Where-Object {{ $_.InstanceId -like 'USB\\VID_{vid:04X}&PID_{pid:04X}\\*' }} | "
@@ -169,7 +169,7 @@ def pnp_usb_info(vid: int, pid: int) -> dict:
     return {"product": d.get("prod") or "", "serial": "" if "&" in serial else serial}
 
 
-# =============================================================== estado da placa
+# =============================================================== board state
 def _hid_state(query: bool) -> Optional[dict]:
     for pid, mhz in FIRMWARE_PIDS.items():
         ifaces = winhid.enumerate_interfaces(FIRMWARE_VID, pid)
@@ -192,7 +192,7 @@ def _hid_state(query: bool) -> Optional[dict]:
 
 
 def _detect_raw(query: bool = True) -> dict:
-    """O que a placa roda agora: {'kind': 'hid'|'cdc'|'bootloader'|None, ...}."""
+    """What the board is running now: {'kind': 'hid'|'cdc'|'bootloader'|None, ...}."""
     st = _hid_state(query)
     if st:
         return st
@@ -219,7 +219,7 @@ def _detect_raw(query: bool = True) -> dict:
 
 
 def board_mhz(state: dict) -> Optional[int]:
-    """Frequência da placa (16/8) deduzida do que ela mostra no USB; None = desconhecida."""
+    """Board clock (16/8) deduced from what it shows on USB; None = unknown."""
     kind = state.get("kind")
     if kind == "hid":
         return FIRMWARE_PIDS.get((state.get("vidpid") or (0, 0x0001))[1], FIRMWARE_MHZ)
@@ -231,7 +231,7 @@ def board_mhz(state: dict) -> Optional[int]:
 
 
 def count_boards() -> int:
-    """Quantas placas compatíveis estão conectadas (modo HID, Serial ou bootloader)."""
+    """How many compatible boards are connected (HID mode, Serial mode or bootloader)."""
     n = 0
     for pid in FIRMWARE_PIDS:
         n += sum(1 for i in winhid.enumerate_interfaces(FIRMWARE_VID, pid)
@@ -240,7 +240,7 @@ def count_boards() -> int:
 
 
 def detect_board(query: bool = True) -> dict:
-    """Estado completo: ``_detect_raw`` + ``mhz`` (16/8/None) + ``count`` (placas)."""
+    """Full state: ``_detect_raw`` + ``mhz`` (16/8/None) + ``count`` (boards)."""
     st = _detect_raw(query)
     st["mhz"] = board_mhz(st)
     st["count"] = count_boards()

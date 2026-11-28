@@ -1,16 +1,16 @@
-"""Compila os firmwares a partir de firmware/src e confere com os .hex do repositório.
+"""Builds the firmware from firmware/src and compares it with the repository's .hex files.
 
-    py tools\\build_firmware.py            compila e compara byte a byte (não altera nada)
-    py tools\\build_firmware.py --write    compila e grava os .hex em firmware\\
+    py tools\\build_firmware.py            builds and compares byte by byte (changes nothing)
+    py tools\\build_firmware.py --write    builds and writes the .hex files to firmware\\
 
-Requisitos (os mesmos usados para gerar os .hex publicados):
-    arduino-cli (vem com o Arduino IDE 2) ou no PATH, ou na variável ARDUINO_CLI
-    core Arduino AVR Boards 1.8.8:  arduino-cli core install arduino:avr@1.8.8
-    biblioteca Keyboard 1.0.7: instalada sozinha numa pasta temporária (precisa de internet
-                               na primeira vez, se ainda não estiver no sketchbook)
+Requirements (the same ones used to produce the published .hex files):
+    arduino-cli (ships with Arduino IDE 2), on PATH, or in the ARDUINO_CLI variable
+    Arduino AVR Boards core 1.8.8:  arduino-cli core install arduino:avr@1.8.8
+    Keyboard library 1.0.7: installed automatically in a temporary folder (needs
+                            internet the first time, if not already in the sketchbook)
 
-Compila numa pasta temporária: não altera a instalação do Arduino IDE nem o sketchbook.
-Saída: 0 = todos idênticos (ou gravados), 1 = diferença ou erro.
+Builds in a temporary folder: does not change the Arduino IDE installation or the
+sketchbook. Exit code: 0 = all identical (or written), 1 = difference or error.
 """
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ SRC = ROOT / "firmware" / "src"
 CORE = "arduino:avr@1.8.8"
 KEYBOARD = "Keyboard@1.0.7"
 
-# (sketch, FQBN, arquivo publicado)
+# (sketch, FQBN, published file)
 BUILDS = [
     ("HIDBridge", "hidbridge:avr:promicro:cpu=16MHz", "HIDBridge-2.0.0-hid-16MHz.hex"),
     ("HIDBridge", "hidbridge:avr:promicro:cpu=8MHz", "HIDBridge-2.0.0-hid-8MHz.hex"),
@@ -48,7 +48,7 @@ def find_cli() -> str:
     for c in cands:
         if c and Path(c).is_file():
             return c
-    raise SystemExit("arduino-cli não encontrado: instale o Arduino IDE 2 ou defina ARDUINO_CLI.")
+    raise SystemExit("arduino-cli not found: install Arduino IDE 2 or set ARDUINO_CLI.")
 
 
 def run(cli: str, env: dict, *args: str) -> subprocess.CompletedProcess:
@@ -58,7 +58,7 @@ def run(cli: str, env: dict, *args: str) -> subprocess.CompletedProcess:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--write", action="store_true", help="grava os .hex compilados em firmware/")
+    ap.add_argument("--write", action="store_true", help="write the built .hex files to firmware/")
     opt = ap.parse_args()
 
     cli = find_cli()
@@ -71,11 +71,11 @@ def main() -> int:
 
         cores = run(cli, env, "core", "list")
         if not any(ln.split()[:2] == ["arduino:avr", "1.8.8"] for ln in cores.stdout.splitlines()):
-            print(f"Core {CORE} não instalado: {Path(cli).name} core install {CORE}")
+            print(f"Core {CORE} is not installed: {Path(cli).name} core install {CORE}")
             return 1
         r = run(cli, env, "lib", "install", KEYBOARD)
         if r.returncode:
-            print(f"Falha ao instalar {KEYBOARD}:\n{r.stdout}{r.stderr}")
+            print(f"Could not install {KEYBOARD}:\n{r.stdout}{r.stderr}")
             return 1
 
         ok = True
@@ -83,23 +83,23 @@ def main() -> int:
             out = work / "out" / name
             r = run(cli, env, "compile", "--fqbn", fqbn, "--output-dir", str(out), str(SRC / sketch))
             if r.returncode:
-                print(f"{name}: FALHA NA COMPILAÇÃO\n{r.stdout[-2000:]}{r.stderr[-2000:]}")
+                print(f"{name}: BUILD FAILED\n{r.stdout[-2000:]}{r.stderr[-2000:]}")
                 ok = False
                 continue
             built_path = out / f"{sketch}.ino.hex"
             built = hexfile.read_hex(built_path)
             rep = hexfile.validate_firmware(built_path)
             if not rep.ok:
-                print(f"{name}: compilado, mas inválido: {rep.errors}")
+                print(f"{name}: built, but invalid: {rep.errors}")
                 ok = False
                 continue
             dest = ROOT / "firmware" / name
             if opt.write:
                 shutil.copy2(built_path, dest)
-                print(f"{name}: gravado ({rep.app_bytes} bytes)")
+                print(f"{name}: written ({rep.app_bytes} bytes)")
                 continue
             if not dest.exists():
-                print(f"{name}: não existe em firmware/ (use --write)")
+                print(f"{name}: not in firmware/ (use --write)")
                 ok = False
                 continue
             ref = hexfile.read_hex(dest)
@@ -107,9 +107,9 @@ def main() -> int:
             diff = sum(1 for a in range(top) if built.get(a, 0xFF) != ref.get(a, 0xFF))
             if diff:
                 ok = False
-            print(f"{name}: {'IDÊNTICO ao compilado' if not diff else f'{diff} bytes DIFERENTES'}"
+            print(f"{name}: {'IDENTICAL to the build' if not diff else f'{diff} bytes DIFFERENT'}"
                   f" ({rep.app_bytes} bytes)")
-        print("RESULTADO:", "OK" if ok else "FALHA")
+        print("RESULT:", "OK" if ok else "FAIL")
         return 0 if ok else 1
     finally:
         shutil.rmtree(work, ignore_errors=True)

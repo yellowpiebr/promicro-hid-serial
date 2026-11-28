@@ -1,10 +1,10 @@
-"""Backups da flash: nomes únicos, metadados, integridade e compatibilidade.
+"""Flash backups: unique names, metadata, integrity and compatibility.
 
-Cada backup é um par de arquivos na pasta de dados (oplog.data_dir()/backups):
-  AAAAMMDD-HHMMSS_<firmware>.hex   leitura da flash inteira (32 KB) pelo avrdude
-  AAAAMMDD-HHMMSS_<firmware>.json  metadados: data, placa, frequência, USB, SHA-256
+Each backup is a pair of files in the data folder (oplog.data_dir()/backups):
+  YYYYMMDD-HHMMSS_<firmware>.hex   read of the whole flash (32 KB) by avrdude
+  YYYYMMDD-HHMMSS_<firmware>.json  metadata: date, board, clock, USB, SHA-256
 
-Um backup nunca é sobrescrito: se o nome existir, recebe um sufixo.
+A backup is never overwritten: if the name exists, it gets a suffix.
 """
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ def _safe(text: str) -> str:
 
 
 def new_backup_path(state: dict) -> Path:
-    """Caminho novo, que não sobrescreve nenhum backup existente."""
+    """A new path that does not overwrite any existing backup."""
     stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
     name = _safe(state.get("version") or state.get("kind") or "desconhecido")
     p = backups_dir() / f"{stamp}_{name}.hex"
@@ -47,7 +47,7 @@ def new_backup_path(state: dict) -> Path:
 
 
 def write_metadata(hex_path: Path, state: dict, bootloader: dict, mhz: int) -> dict:
-    """Grava o .json do backup e devolve os metadados."""
+    """Writes the backup's .json and returns the metadata."""
     raw = hex_path.read_bytes()
     mem = read_hex(hex_path)
     rep = validate_firmware(hex_path, allow_boot_region=True)
@@ -77,13 +77,13 @@ class BackupCheck:
     ok: bool
     problems: list[str] = field(default_factory=list)
     meta: dict = field(default_factory=dict)
-    restorable: bool = False          # íntegro e com programa (não é uma placa vazia)
+    restorable: bool = False          # intact and contains a program (not an empty board)
 
 
 def verify_backup(hex_path: Path) -> BackupCheck:
-    """Confere um backup: metadados, SHA-256, estrutura HEX e conteúdo.
+    """Checks a backup: metadata, SHA-256, HEX structure and content.
 
-    Um backup de placa vazia (sem programa) é íntegro, mas não restaurável.
+    A backup of an empty board (no program) is intact, but cannot be restored.
     """
     hex_path = Path(hex_path)
     chk = BackupCheck(hex_path, False)
@@ -119,12 +119,12 @@ def verify_backup(hex_path: Path) -> BackupCheck:
 
 
 def list_backups() -> list[BackupCheck]:
-    """Todos os backups, do mais novo para o mais antigo, já verificados."""
+    """All backups, newest first, already checked."""
     return [verify_backup(p) for p in sorted(backups_dir().glob("*.hex"), reverse=True)]
 
 
 def check_restore(chk: BackupCheck, board: dict) -> tuple[list[str], list[str]]:
-    """Compatibilidade de um backup com a placa conectada: (erros, avisos)."""
+    """Compatibility of a backup with the connected board: (errors, warnings)."""
     errors, warnings = [], []
     if not chk.ok:
         errors += chk.problems or ["backup inválido"]

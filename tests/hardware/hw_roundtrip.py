@@ -1,16 +1,17 @@
-"""Teste com a PLACA REAL (grava firmware de verdade). Não roda nos testes automáticos.
+"""Test with the REAL BOARD (actually writes firmware). Not run by the automated tests.
 
     py tests\\hardware\\hw_roundtrip.py
 
-Sequência (cada gravação faz backup antes, como na interface):
-  1. identifica a placa;
-  2. grava o modo Serial;
-  3. grava o modo HID;
-  4. restaura o backup feito no passo 2 (o estado original da placa);
-  5. confere que o programa na placa é o mesmo do início.
+Sequence (each write makes a backup first, as in the interface):
+  1. identifies the board;
+  2. writes Serial mode and checks its USB identity and the USB command;
+  3. writes HID mode;
+  4. restores the backup made in step 2 (the board's original state);
+  5. checks that the board is back in its initial mode.
 
-Requisitos: uma única placa compatível conectada, avrdude (Arduino IDE).
-Duração: ~1 minuto. A placa termina no mesmo modo e com o mesmo programa do início.
+Requirements: exactly one compatible board connected, avrdude (Arduino IDE).
+Duration: ~1 minute. The board ends in the same mode and with the same program
+as at the start (the restore is verified byte by byte by avrdude).
 """
 import sys
 from pathlib import Path
@@ -31,53 +32,53 @@ CDC = {16: ROOT / "firmware" / "HIDBridge-1.2.0-cdc-16MHz.hex",
 def main() -> int:
     oplog.set_handlers(step=lambda m: print("  " + m), say=lambda m="": None)
     st = fwflash.detect_board()
-    print(f"Placa: {st['label']} | frequência: {st.get('mhz')} | placas: {st.get('count')}")
+    print(f"Board: {st['label']} | clock: {st.get('mhz')} | boards: {st.get('count')}")
     if st.get("count") != 1:
-        print("Conecte exatamente uma placa.")
+        print("Connect exactly one board.")
         return 2
-    answer = input("Este teste GRAVA a placa 3 vezes (com backup antes de cada uma). Digite SIM: ")
-    if answer.strip().lstrip("﻿") != "SIM":
-        print("Cancelado: nada foi gravado.")
+    answer = input("This test WRITES the board 3 times (with a backup before each). Type YES: ")
+    if answer.strip().lstrip("﻿").upper() not in ("YES", "SIM"):
+        print("Cancelled: nothing was written.")
         return 1
     results = []
 
     def run(title, fn):
         print(f"\n== {title} ==")
-        oplog.begin("teste de hardware - " + title)
+        oplog.begin("hardware test - " + title)
         rc = fn()
         oplog.end(rc, title)
         results.append((title, rc))
-        print(f"  -> código {rc}")
+        print(f"  -> code {rc}")
         return rc
 
     start = backup.list_backups()
-    if run("modo Serial", lambda: fwflash.flash(CDC, expect="cdc")) != 0:
+    if run("Serial mode", lambda: fwflash.flash(CDC, expect="cdc")) != 0:
         return 1
     serial_state = fwflash.detect_board()
     vp = serial_state.get("vidpid")
-    print(f"\n  modo Serial: {serial_state['label']} | VID:PID {f'{vp[0]:04X}:{vp[1]:04X}' if vp else '-'} | "
-          f"produto {serial_state.get('product') or '-'} | nº de série {serial_state.get('serial') or '-'}")
+    print(f"\n  Serial mode: {serial_state['label']} | VID:PID {f'{vp[0]:04X}:{vp[1]:04X}' if vp else '-'} | "
+          f"product {serial_state.get('product') or '-'} | serial number {serial_state.get('serial') or '-'}")
     usb_reply = [ln for ln in fwflash.cdc_query(serial_state["port"], ["0 USB"]) if ln.startswith("OK 0")]
-    print(f"  comando USB: {usb_reply}")
+    print(f"  USB command: {usb_reply}")
     if not usb_reply or "rev=" not in usb_reply[0]:
-        print("  o firmware Serial não respondeu ao comando USB")
-        results.append(("comando USB", 6))
+        print("  the Serial firmware did not answer the USB command")
+        results.append(("USB command", 6))
     first = [b for b in backup.list_backups() if b.path not in {s.path for s in start}][-1]
     original = fwflash.read_hex(first.path)
-    if run("modo HID", lambda: fwflash.flash(HID, expect="hid")) != 0:
+    if run("HID mode", lambda: fwflash.flash(HID, expect="hid")) != 0:
         return 1
-    if run("restaurar o backup inicial", lambda: fwflash.restore(first.path)) != 0:
+    if run("restore the initial backup", lambda: fwflash.restore(first.path)) != 0:
         return 1
-    newest = backup.list_backups()[0]          # backup feito antes da restauração (= modo HID)
-    print(f"\nBackup inicial: {first.path.name}")
+    newest = backup.list_backups()[0]          # backup made before the restore (= HID mode)
+    print(f"\nInitial backup: {first.path.name}")
     final_state = fwflash.detect_board()
-    print(f"Placa agora: {final_state['label']}")
-    # o programa restaurado é confirmado pelo avrdude (verificação byte a byte) e pelo modo
+    print(f"Board now: {final_state['label']}")
+    # the restored program is confirmed by avrdude (byte-by-byte verification) and by the mode
     ok = all(rc == 0 for _, rc in results) and final_state.get("kind") == st.get("kind")
-    print("\nRESULTADO:", "OK" if ok else "FALHA", [r for r in results])
-    # sem apagar o chip (-D), restos de firmwares antigos ficam na flash; o backup os inclui
-    print(f"Área usada no backup inicial: até 0x{max(a for a, v in original.items() if a < 0x7000 and v != 0xFF):04X}; "
-          f"backups criados: {len(backup.list_backups()) - len(start)} (último: {newest.path.name})")
+    print("\nRESULT:", "OK" if ok else "FAIL", [r for r in results])
+    # without a chip erase (-D), leftovers of older firmware stay in the flash; the backup includes them
+    print(f"Area used in the initial backup: up to 0x{max(a for a, v in original.items() if a < 0x7000 and v != 0xFF):04X}; "
+          f"backups created: {len(backup.list_backups()) - len(start)} (latest: {newest.path.name})")
     return 0 if ok else 1
 
 

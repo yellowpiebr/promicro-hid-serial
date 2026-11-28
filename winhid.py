@@ -1,7 +1,7 @@
-"""Acesso USB HID pela API nativa do Windows (ctypes): setupapi, hid, kernel32.
+"""USB HID access through the native Windows API (ctypes): setupapi, hid, kernel32.
 
-Sem dependências externas (não usa hidapi). Só leitura de atributos e Feature
-Reports; nada aqui grava firmware.
+No external dependencies (no hidapi). Only attribute reads and Feature Reports;
+nothing here writes firmware.
 """
 from __future__ import annotations
 
@@ -38,7 +38,7 @@ class _CAPS(ctypes.Structure):
 
 @dataclass
 class HidInterface:
-    """Uma coleção HID de nível superior (o Windows cria um caminho por coleção)."""
+    """A top-level HID collection (Windows creates one path per collection)."""
 
     path: str
     vid: int
@@ -89,7 +89,7 @@ def _api():
 
 
 def open_path(path: str, access: int = GENERIC_RW):
-    """Abre um caminho HID; ``access=0`` só consulta (vale até para teclado/mouse)."""
+    """Opens a HID path; ``access=0`` only queries (works even for keyboard/mouse)."""
     k32, _, _ = _api()
     h = k32.CreateFileW(path, access, 3, None, 3, 0, None)
     return None if h in (None, 0, _INVALID) else h
@@ -105,7 +105,7 @@ def _string(fn, h) -> str:
 
 
 def enumerate_interfaces(vid: int, pid: int) -> list[HidInterface]:
-    """Coleções HID presentes de ``vid:pid``, com capacidades e strings USB."""
+    """HID collections present for ``vid:pid``, with capabilities and USB strings."""
     if not AVAILABLE:
         return []
     k32, sa, hid = _api()

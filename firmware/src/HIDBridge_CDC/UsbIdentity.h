@@ -1,18 +1,18 @@
 /*
- * UsbIdentity.h - identidade USB do firmware serial (ÚNICO lugar a editar).
+ * UsbIdentity.h - USB identity of the serial firmware (the ONLY place to edit).
  *
- * O módulo CdcIdentity serve o Device Descriptor e as strings a partir destes
- * valores, sem patch no core. Mantenha HB_USB_VID/HB_USB_PID iguais aos de
- * usb_ids.py, que o programa usa para reconhecer a placa e a frequência.
+ * The CdcIdentity module serves the Device Descriptor and the strings from
+ * these values, without a core patch. Keep HB_USB_VID/HB_USB_PID equal to those
+ * in usb_ids.py, which the program uses to recognize the board and its clock.
  *
- * IMPORTANTE - VID/PID AUTORIZADOS
- *   O par 1209:0001/0002 é um "Test PID" do pid.codes, reservado para TESTES
- *   PRIVADOS: não é único e NÃO pode ser usado em dispositivos redistribuídos,
- *   vendidos ou fabricados. Para isso, peça um PID próprio
- *   (https://pid.codes/howto/) ou use um VID da sua organização (USB-IF).
- *   Não use VIDs de terceiros (Arduino 0x2341, SparkFun 0x1B4F etc.).
+ * IMPORTANT - AUTHORIZED VID/PID
+ *   The pair 1209:0001/0002 is a pid.codes "Test PID", reserved for PRIVATE
+ *   TESTING: it is not unique and must NOT be used in devices that are
+ *   redistributed, sold or manufactured. For that, request your own PID
+ *   (https://pid.codes/howto/) or use a VID of your organization (USB-IF).
+ *   Do not use third-party VIDs (Arduino 0x2341, SparkFun 0x1B4F etc.).
  *
- * bcdDevice: aumente sempre que mudar o conjunto de interfaces/descritores.
+ * bcdDevice: increase it whenever the set of interfaces/descriptors changes.
  */
 #pragma once
 
@@ -21,12 +21,12 @@
 #endif
 #ifndef HB_USB_PID
 #if F_CPU == 8000000L
-#define HB_USB_PID           0x0002          // versão de 8 MHz (3,3 V)
+#define HB_USB_PID           0x0002          // 8 MHz build (3.3 V)
 #else
-#define HB_USB_PID           0x0001          // versão de 16 MHz (5 V)
+#define HB_USB_PID           0x0001          // 16 MHz build (5 V)
 #endif
 #endif
-#define HB_USB_BCD_DEVICE    0x0120          // 1.20 = firmware serial 1.2.0
+#define HB_USB_BCD_DEVICE    0x0120          // 1.20 = serial firmware 1.2.0
 
 #define HB_USB_MANUFACTURER  "HIDAutomation"
 #if F_CPU == 8000000L
@@ -35,12 +35,12 @@
 #define HB_USB_PRODUCT       "HIDAutomation Bridge"
 #endif
 
-// Número de série (iSerialNumber): 20 dígitos hex dos bytes 0x0E..0x17 da
-// linha de assinatura do ATmega32U4. Se o chip não tiver esse valor gravado
-// (tudo 0x00/0xFF), usa HB_USB_SERIAL. Com 0, usa sempre HB_USB_SERIAL.
+// Serial number (iSerialNumber): 20 hex digits from bytes 0x0E..0x17 of the
+// ATmega32U4 signature row. If the chip does not have this value programmed
+// (all 0x00/0xFF), HB_USB_SERIAL is used. With 0, HB_USB_SERIAL is always used.
 #define HB_USB_SERIAL_FROM_SIGROW  1
 #define HB_USB_SERIAL        "HA00000000"
 
 #if (HB_USB_VID == 0x1209) && (HB_USB_PID >= 0x0001) && (HB_USB_PID <= 0x0010)
-#warning "HIDBridge: usando um Test PID do pid.codes (1209:0001-0010). Apenas para testes privados; nao redistribua. Veja UsbIdentity.h."
+#warning "HIDBridge: using a pid.codes Test PID (1209:0001-0010). For private testing only; do not redistribute. See UsbIdentity.h."
 #endif

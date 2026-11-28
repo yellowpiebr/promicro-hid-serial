@@ -1,8 +1,8 @@
-"""Código-fonte dos firmwares x programa x .hex publicados.
+"""Firmware source code vs. the program vs. the published .hex files.
 
-A compilação completa (que confere os .hex byte a byte) leva ~1 min e precisa do
-arduino-cli: rode `py tools\\build_firmware.py`, ou defina PROMICRO_BUILD_TEST=1
-para incluí-la aqui.
+The full build (which checks the .hex files byte by byte) takes ~1 min and needs
+arduino-cli: run `py tools\\build_firmware.py`, or set PROMICRO_BUILD_TEST=1 to
+include it here.
 """
 import os
 import re
@@ -10,7 +10,7 @@ import subprocess
 import sys
 import unittest
 
-import fakeboard  # noqa: F401  (ajusta o sys.path)
+import fakeboard  # noqa: F401  (sets up sys.path)
 import hexfile
 import hidproto
 import usb_ids
@@ -29,7 +29,7 @@ def num(v):
 
 
 def device_descriptors(hex_path):
-    """(classe, VID, PID, bcdDevice) de cada Device Descriptor no binário."""
+    """(class, VID, PID, bcdDevice) of each Device Descriptor in the binary."""
     m = hexfile.read_hex(hex_path)
     b = bytes(m.get(a, 0xFF) for a in range(max(m) + 1))
     out = []
@@ -47,7 +47,7 @@ class TestSourcesMatchProgram(unittest.TestCase):
             ino = SRC / sketch / f"{sketch}.ino"
             self.assertTrue(ino.exists(), f.name)
             version = re.search(r'#define FW_VERSION\s+"([\d.]+)"', ino.read_text(encoding="utf-8"))[1]
-            self.assertIn(f"-{version}-", f.name, "a versão do fonte e a do arquivo não conferem")
+            self.assertIn(f"-{version}-", f.name, "source version and file version do not match")
 
     def test_protocol_constants(self):
         d = defines(SRC / "HIDBridge" / "Protocol.h")
@@ -69,7 +69,7 @@ class TestSourcesMatchProgram(unittest.TestCase):
                 self.assertIn(f"0x{pid:04X}", text, (sketch, mhz))
 
     def test_published_hex_identity(self):
-        # o descritor servido pelo firmware (bcdDevice próprio) tem o PID da frequência
+        # the descriptor served by the firmware (its own bcdDevice) has the clock's PID
         expect = {"hid": (0x00, 0x0200), "cdc": (0xEF, 0x0120)}
         for f in sorted((ROOT / "firmware").glob("*.hex")):
             kind = "hid" if "-hid-" in f.name else "cdc"
@@ -79,7 +79,7 @@ class TestSourcesMatchProgram(unittest.TestCase):
             self.assertIn((cls, usb_ids.FIRMWARE_VID, pid, bcd), device_descriptors(f), f.name)
 
 
-@unittest.skipUnless(os.environ.get("PROMICRO_BUILD_TEST") == "1", "defina PROMICRO_BUILD_TEST=1")
+@unittest.skipUnless(os.environ.get("PROMICRO_BUILD_TEST") == "1", "set PROMICRO_BUILD_TEST=1")
 class TestReproducibleBuild(unittest.TestCase):
     def test_build_matches_published(self):
         r = subprocess.run([sys.executable, str(ROOT / "tools" / "build_firmware.py")],

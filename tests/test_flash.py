@@ -1,4 +1,4 @@
-"""Fluxo completo de gravação, backup e restauração, com a placa virtual."""
+"""Full flash, backup and restore flow, with the virtual board."""
 import json
 import unittest
 
@@ -26,7 +26,7 @@ class TestSuccess(FlashCase):
         rc = self.go()
         self.assertEqual(rc, fwflash.OK, self.steps)
         self.assertEqual([r["kind"] for r in self.board.runs], ["read", "write"])
-        self.assertEqual(self.board.boot_entries, 2)            # backup e gravação separados
+        self.assertEqual(self.board.boot_entries, 2)            # separate backup and write sessions
         self.assertEqual(self.board.kind, "cdc")
         bks = backup.list_backups()
         self.assertEqual(len(bks), 1)
@@ -45,7 +45,7 @@ class TestSuccess(FlashCase):
     def test_write_is_not_cancellable(self):
         self.go()
         self.assertFalse(self.writes()[0]["cancellable"])
-        self.assertTrue(self.board.runs[0]["cancellable"])      # a leitura do backup é
+        self.assertTrue(self.board.runs[0]["cancellable"])      # the backup read is
 
     def test_8mhz_board_gets_8mhz_version(self):
         self.board = FakeBoard(mhz=8, bootloader=(0x1B4F, 0x9203), firmware=HID_FILES[8])
@@ -64,8 +64,8 @@ class TestBackupSafety(FlashCase):
         self.board.fail_read = "avrdude: butterfly_recv(): programmer is not responding"
         self.assertEqual(self.go(), fwflash.BACKUP_FAILED)
         self.assertEqual(self.writes(), [])
-        self.assertEqual(self.board.kind, "hid")                # nada mudou
-        self.assertEqual(backup.list_backups(), [])             # cópia incompleta descartada
+        self.assertEqual(self.board.kind, "hid")                # nothing changed
+        self.assertEqual(backup.list_backups(), [])             # incomplete copy discarded
 
     def test_corrupt_backup_blocks_write(self):
         self.board.corrupt_backup = True
@@ -151,20 +151,20 @@ class TestFailures(FlashCase):
 class TestRestore(FlashCase):
     def test_restore_brings_back_original(self):
         original = self.board.app()
-        self.assertEqual(self.go(), fwflash.OK)                  # HID -> Serial (com backup)
+        self.assertEqual(self.go(), fwflash.OK)                  # HID -> Serial (with backup)
         first = backup.list_backups()[0].path
         self.assertNotEqual(self.board.app(), original)
-        rc = fwflash.restore(first)                              # volta ao HID salvo
+        rc = fwflash.restore(first)                              # back to the saved HID
         self.assertEqual(rc, fwflash.OK, self.steps)
         self.assertEqual(self.board.app(), original)
         self.assertEqual(self.board.kind, "hid")
-        self.assertEqual(len(backup.list_backups()), 2)          # a restauração também fez backup
+        self.assertEqual(len(backup.list_backups()), 2)          # the restore also made a backup
 
     def test_restore_frequency_mismatch(self):
         self.go()
         bk = backup.list_backups()[0].path
         meta = json.loads(bk.with_suffix(".json").read_text(encoding="utf-8"))
-        self.board.mhz, self.board.bl = 8, (0x1B4F, 0x9203)      # outra placa (8 MHz)
+        self.board.mhz, self.board.bl = 8, (0x1B4F, 0x9203)      # another board (8 MHz)
         chk = backup.verify_backup(bk)
         errors, _ = backup.check_restore(chk, {"mhz": 8})
         self.assertTrue(errors)
